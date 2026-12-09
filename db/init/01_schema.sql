@@ -70,6 +70,10 @@ CREATE TABLE candidate_items (
     field_name   text,
     raw_value    text NOT NULL,
     extracted_by text NOT NULL CHECK (extracted_by IN ('sql', 'llm')),
+    -- Working-store metadata: entity_type, entity_text, flags, sensitivity_flag.
+    -- WARNING: meta.entity_text and raw_value hold RAW PII (SSNs, card numbers, names). This table is the
+    -- working store, not the audit log. Never copy these values into audit_trail or logs.
+    meta         jsonb NOT NULL DEFAULT '{}'::jsonb,
     created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX candidate_items_case_idx ON candidate_items (case_id);
@@ -91,6 +95,8 @@ CREATE TABLE dsar_findings (
     created_at     timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX dsar_findings_case_idx ON dsar_findings (case_id);
+-- One current finding per item; a Judge retry updates it. History lives in audit_trail.
+CREATE UNIQUE INDEX dsar_findings_item_uq ON dsar_findings (case_id, item_id);
 
 CREATE TABLE audit_trail (
     audit_id    bigserial PRIMARY KEY,

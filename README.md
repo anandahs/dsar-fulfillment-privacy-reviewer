@@ -24,6 +24,7 @@ Init scripts in `db/init` run once on an empty volume. To rebuild from scratch: 
 | `scripts/seed.py` | Loads the data into Postgres, writes `data/notes/`, prints a digest |
 | `scripts/build_golden.py` | Regenerates `evals/golden.json` from the seed data |
 | `mcp_servers/dsar_db/` | The `dsar-db` MCP server, SQL guard and table catalog |
+| `mcp_servers/docstore/` | The `docstore` MCP server: candidates, findings, append-only audit log |
 | `data/notes/` | Longer mock correspondence files |
 | `data/policies/` | Policy Markdown tagged with rule IDs (lookup references only) |
 | `evals/golden.json` | Golden DSAR cases, expected dispositions, forbidden strings |
@@ -90,6 +91,37 @@ behind the guard, not a replacement for it. **Its strength depends on the guard 
 `dsar_ro` can set that variable itself, so anything that can run arbitrary SQL as `dsar_ro` can switch subjects.
 `tests/test_db.py::test_rls_is_only_as_strong_as_the_guard` documents this. Existing databases need
 `docker compose down -v && docker compose up -d` and a reseed to pick up the policies.
+
+## docstore MCP server
+
+Stdio MCP server for the per-case working store and the audit log. Run it with
+`uv run --env-file .env python -m mcp_servers.docstore.server`. It connects as `dsar_app` only (a constant, checked at
+startup; the server exits otherwise). `dsar_app` cannot read the source tables.
+
+| Tool | Purpose |
+| --- | --- |
+| `save_candidates(case_id, subject_id, items)` | Save the Candidate Items List. Idempotent. `item_id` must start with `<case_id>\|`. Reusing an `item_id` with different content is an `ITEM_CONFLICT` error. |
+| `get_candidates(case_id, limit?)` | Return a case's items (max 500). `truncated=true` is an error for callers, as with dsar-db. |
+| `save_finding(...)` | One current finding per item (a Judge retry updates it). Must cite the item's own `source_ref` and a `rule_id`. `mask_and_disclose` needs a masked value. |
+| `append_audit_log(case_id, event_type, actor, detail)` | Insert-only. `event_type` is an allowlist. There is no update or delete tool. |
+
+**The working store holds raw PII, on purpose.** `candidate_items.raw_value` and **`candidate_items.meta.entity_text`
+contain raw SSNs, card numbers, names and account numbers**, because the Redactor needs the originals to mask them,
+and `dsar_findings.original_value` does too. The working store is not safe to share, export or log. The audit log is
+the opposite: it must never contain these values.
+
+**Audit log rules.** `append_audit_log` refuses (`LEAK_BLOCKED`, nothing written) any `detail` containing a full SSN or
+a Luhn-valid card number, and caps `detail` at 8 KB, because an immutable log can never be cleaned afterwards. Log
+`source_ref`, rule IDs, counts or hashes instead of values. `save_finding` applies the same check to `masked_value`,
+so an "unmasked mask" is rejected. Logs and error bodies carry only fixed codes and field paths, never values or input.
+`tests/test_docstore_server.py::test_no_ssn_or_card_reaches_audit_rows_stdout_or_stderr` checks the audit rows, the
+protocol stream and stderr together.
+
+**Guard events.** dsar-db returns a `guardrail_sql_rejected` audit event in its rejection error. It does not write
+the audit log itself: the caller (the Discoverer's MCP client wrapper) forwards it to `append_audit_log`.
+
+**Tests and the audit table.** `audit_trail` is immutable, so test rows stay. Every test uses a unique `TEST-<run>`
+`case_id`. Candidates and findings from tests are removed through the admin connection.
 
 ## Retention
 
