@@ -175,6 +175,21 @@ and a LangSmith outage does not change a case result (tested).
 payload, even when the model reply echoes an SSN, that non-LLM spans carry only allowlisted keys, that tracing off
 sends no request, and that results match with tracing on and off.
 
+## UI
+
+`app.py` is a one-file Streamlit page: pick a case (T01, T03, T05, T06, T08, T10), press Run, and see the candidate
+items (field, source, entity type, flags) and that case's audit events. Run it locally with
+`uv run --env-file .env streamlit run app.py --server.address 127.0.0.1`.
+
+- **Same code path.** It calls `agents/live.py: run_golden_case`, which calls the same `run_discovery` as the tests and
+  `scripts/discover.py`. It uses the real OpenAI model, so `OPENAI_API_KEY` must be set. T06 is rejected before any
+  model call. Tracing stays off unless `LANGSMITH_TRACING=true`.
+- **No raw values on screen.** The items table has no value column. Audit events are read as `dsar_app` (SELECT only,
+  scoped to the case id), and any detail that fails the leak check is replaced by a "withheld" marker.
+- **Every click is a new case.** Case ids look like `T01-ui-<timestamp>`. Audit rows are immutable, so each run adds
+  rows that stay. Errors are shown as a code or an exception type name, never the exception text.
+- Results live in `st.session_state`, so reruns of the page do not run the case again.
+
 ## Retention
 
 Each transaction carries `retention_required`, `retention_basis` and `retention_until`. For a Deletion request,
