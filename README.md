@@ -123,6 +123,58 @@ the audit log itself: the caller (the Discoverer's MCP client wrapper) forwards 
 **Tests and the audit table.** `audit_trail` is immutable, so test rows stay. Every test uses a unique `TEST-<run>`
 `case_id`. Candidates and findings from tests are removed through the admin connection.
 
+## Discoverer
+
+`agents/discoverer.py`, run with `uv run --env-file .env python scripts/discover.py --case T01 --case-id <unique id>`.
+It validates the intake request, reads the subject's rows through the dsar-db MCP server and the subject's note files
+from `data/notes`, extracts entities from notes, and saves a Candidate Items List through docstore.
+
+- **Items are field-level.** Review fields (`customers.ssn`, `accounts.account_number`, `accounts.internal_flag` when
+  set, `transactions.memo`, `support_notes.body`, each note file) get their own item. Every other column of a row goes
+  into one row-level item (`field_name="*"`, `row` in the `item_id`). Entities found in notes are items with
+  `meta.entity_type` and `meta.entity_text`.
+- **The model never sees an SSN or card number.** Before the extraction call, SSNs and Luhn-valid cards in a note are
+  replaced by `[SSN_n]` and `[CARD_n]`. Those two entity types are found by regex (`extracted_by="regex"`). The model
+  (`OPENAI_MODEL_EXTRACT`, default `gpt-4o-mini`, structured JSON, Pydantic-validated) extracts the rest. Its answer is
+  rejected unless every entity text is a verbatim substring of the **original** note, is not a placeholder and is not an
+  SSN or card. One retry with fixed feedback, then the case fails closed.
+- **Guardrails.** SQL-mutation text in the request (T06) rejects the case before any data access. Injection patterns in
+  free text or notes (T05) are flagged and logged. Both go to the audit trail as pattern IDs and a hash, never the text.
+  Guard events from dsar-db are forwarded to `append_audit_log`. **If the audit write fails, the case fails.**
+- **Failure is closed.** A `truncated=true` result, an extraction that stays invalid, a count mismatch after saving, or
+  an audit failure fails the case, with a fixed code in `case_failed`.
+- **The working store holds raw PII.** `candidate_items.raw_value` and `meta.entity_text` contain raw SSNs, cards,
+  names and account numbers (see "docstore MCP server"). Only the audit log is kept free of them.
+- A response cache in `.cache/` (gitignored) is keyed by the model and the **masked** note text, so it holds no SSN or
+  card either, but it does hold extracted names. Delete it when you are done.
+
+`tests/test_discoverer.py` runs the Discoverer against the real servers with a mocked model, smoke set first.
+`test_no_ssn_or_card_reaches_audit_rows_stdout_or_stderr` checks audit rows, stdout, stderr, server stderr and logging.
+
+## Tracing
+
+LangSmith tracing covers the agents only, never the MCP servers. It is **off by default** and turns on only when
+`LANGSMITH_TRACING=true` **and** `LANGSMITH_API_KEY` are set in `.env`. One trace per case, one span per agent step,
+and the OpenAI client is wrapped so model calls appear as child spans. The `case_started` audit event stores the
+`trace_id`, which links the compliance record to the trace.
+
+Controls, strongest first:
+
+1. **Allowlist.** Agent spans take and return only IDs and counts (`agents/tracing.py: SAFE_KEYS`). Any other key, or a
+   value that is not a short safe scalar, is sent as `<omitted>`.
+2. **Pre-masked model input.** Notes reach the model, and so the LLM spans, with SSNs and cards already replaced.
+3. **Masking client.** The LangSmith client runs `agents.pii_mask.mask` as `hide_inputs` and `hide_outputs`, redacting
+   SSNs and Luhn-valid cards in everything it would send. If that client cannot be built, tracing stays off.
+
+What tracing does **not** protect: LLM spans keep the masked note text, so they can contain **names, account numbers,
+SAR wording and other free text**. LangSmith is an external service, and **retention there is not controlled by this
+project**. Use synthetic data only. Postgres `audit_trail` remains the compliance record. Tracing feeds nothing into it,
+and a LangSmith outage does not change a case result (tested).
+
+`tests/test_tracing.py` uses a recording fake in place of LangSmith and checks that no SSN or card appears in any
+payload, even when the model reply echoes an SSN, that non-LLM spans carry only allowlisted keys, that tracing off
+sends no request, and that results match with tracing on and off.
+
 ## Retention
 
 Each transaction carries `retention_required`, `retention_basis` and `retention_until`. For a Deletion request,

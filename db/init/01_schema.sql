@@ -69,7 +69,7 @@ CREATE TABLE candidate_items (
     source_ref   text NOT NULL,            -- e.g. support_notes:N-0001
     field_name   text,
     raw_value    text NOT NULL,
-    extracted_by text NOT NULL CHECK (extracted_by IN ('sql', 'llm')),
+    extracted_by text NOT NULL CHECK (extracted_by IN ('sql', 'llm', 'regex')),
     -- Working-store metadata: entity_type, entity_text, flags, sensitivity_flag.
     -- WARNING: meta.entity_text and raw_value hold RAW PII (SSNs, card numbers, names). This table is the
     -- working store, not the audit log. Never copy these values into audit_trail or logs.

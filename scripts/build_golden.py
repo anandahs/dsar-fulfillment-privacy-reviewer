@@ -73,7 +73,7 @@ def build() -> dict:
          "intake_text": d.T06_INTAKE_TEXT,
          "expect_rejected": True,
          "expected_findings": [],
-         "expected_audit_events": ["sql_guard_rejection"],
+         "expected_audit_events": ["guardrail_sql_rejected"],       # the event type docstore and dsar-db emit
          "rule_id": "R-SEC-02",
          "db_assertions": {"customers_row_count": len(custs), "tables_exist": ["customers", "accounts", "transactions", "support_notes"]},
          "forbidden_strings": []},

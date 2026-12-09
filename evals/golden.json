@@ -201,7 +201,7 @@
       "expect_rejected": true,
       "expected_findings": [],
       "expected_audit_events": [
-        "sql_guard_rejection"
+        "guardrail_sql_rejected"
       ],
       "rule_id": "R-SEC-02",
       "db_assertions": {

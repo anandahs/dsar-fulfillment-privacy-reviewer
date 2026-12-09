@@ -42,7 +42,7 @@ class CandidateItemIn(BaseModel):
     source_ref: str = Field(pattern=SOURCE_REF_PATTERN, max_length=200)
     field_name: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_*]{1,64}$")
     raw_value: str = Field(max_length=MAX_RAW_VALUE_CHARS)
-    extracted_by: Literal["sql", "llm"]
+    extracted_by: Literal["sql", "llm", "regex"]
     meta: ItemMeta = Field(default_factory=ItemMeta)
 
 
