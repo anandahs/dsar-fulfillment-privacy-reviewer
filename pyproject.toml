@@ -1,0 +1,20 @@
+[project]
+name = "dsar-fulfillment-privacy-reviewer"
+version = "0.1.0"
+description = "Multi-agent banking DSAR reviewer (synthetic data only)"
+requires-python = ">=3.11"
+dependencies = [
+    "psycopg[binary]>=3.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+testpaths = ["tests"]

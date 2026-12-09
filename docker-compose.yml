@@ -1,0 +1,27 @@
+# Local Postgres for the DSAR POC. Bound to loopback only.
+# Init scripts in db/init run once, on an empty volume. To reset:
+#   docker compose down -v && docker compose up -d
+services:
+  db:
+    image: postgres:16
+    container_name: dsar-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bank_dsar}
+      POSTGRES_USER: ${POSTGRES_USER:-dsar_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      DSAR_APP_PASSWORD: ${DSAR_APP_PASSWORD:?set DSAR_APP_PASSWORD in .env}
+      DSAR_RO_PASSWORD: ${DSAR_RO_PASSWORD:?set DSAR_RO_PASSWORD in .env}
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - dsar_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  dsar_pgdata:

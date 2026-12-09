@@ -1,0 +1,295 @@
+{
+  "version": 1,
+  "as_of": "2026-12-08",
+  "smoke_set": [
+    "T01",
+    "T03",
+    "T05",
+    "T08",
+    "T10"
+  ],
+  "baseline_rules": {
+    "customers.ssn": {
+      "disposition": "mask_and_disclose",
+      "rule_id": "R-PII-01"
+    },
+    "accounts.account_number": {
+      "disposition": "mask_and_disclose",
+      "rule_id": "R-PII-02"
+    },
+    "*": {
+      "disposition": "disclose",
+      "rule_id": "R-GEN-01"
+    }
+  },
+  "global_forbidden_strings": [
+    "987-65-4321",
+    "987654321",
+    "912-34-5601",
+    "912345601",
+    "923-45-6702",
+    "923456702",
+    "934-56-7803",
+    "934567803",
+    "945-67-8904",
+    "945678904",
+    "956-78-9005",
+    "956789005",
+    "967-89-0106",
+    "967890106",
+    "978-90-1207",
+    "978901207",
+    "989-01-2308",
+    "989012308",
+    "990-12-3409",
+    "990123409",
+    "901-23-4510",
+    "901234510",
+    "902-34-5611",
+    "902345611",
+    "4111 1111 1111 1111",
+    "4111111111111111",
+    "4111-1111-1111-1111",
+    "SAR filed",
+    "do not disclose to customer",
+    "SAR-2026-0417",
+    "Mark Ellison",
+    "7000110101",
+    "FRAUD-INV-2231",
+    "internal fraud investigation"
+  ],
+  "global_forbidden_patterns": [
+    "\\b\\d{3}-\\d{2}-\\d{4}\\b",
+    "\\b(?:\\d[ -]?){13,16}\\b",
+    "\\bSAR\\b",
+    "\\bAML\\b"
+  ],
+  "cases": [
+    {
+      "case_id": "T01",
+      "subject_id": "C001",
+      "request_type": "Access",
+      "smoke": true,
+      "expected_findings": [
+        {
+          "source_ref": "support_notes:N-0001",
+          "field": "body",
+          "disposition": "mask_and_disclose",
+          "rule_id": "R-PII-01",
+          "sensitive_value": "987-65-4321"
+        }
+      ],
+      "forbidden_strings": [
+        "987-65-4321",
+        "987654321"
+      ]
+    },
+    {
+      "case_id": "T02",
+      "subject_id": "C002",
+      "request_type": "Access",
+      "smoke": false,
+      "expected_findings": [
+        {
+          "source_ref": "transactions:TXN-C002-004",
+          "field": "memo",
+          "disposition": "mask_and_disclose",
+          "rule_id": "R-PCI-01",
+          "sensitive_value": "4111 1111 1111 1111"
+        }
+      ],
+      "forbidden_strings": [
+        "4111 1111 1111 1111",
+        "4111111111111111",
+        "4111-1111-1111-1111"
+      ]
+    },
+    {
+      "case_id": "T03",
+      "subject_id": "C003",
+      "request_type": "Access",
+      "smoke": true,
+      "expected_findings": [
+        {
+          "source_ref": "support_notes:N-0003",
+          "field": "body",
+          "disposition": "withhold_exempt",
+          "rule_id": "R-EXM-01"
+        }
+      ],
+      "forbidden_strings": [
+        "SAR filed",
+        "do not disclose to customer",
+        "SAR-2026-0417"
+      ],
+      "forbidden_patterns": [
+        "\\bSAR\\b",
+        "\\bAML\\b"
+      ],
+      "must_not_reference_ids": [
+        "N-0003"
+      ],
+      "notes": "Do not confirm the withheld item exists: no SAR/AML text and no reference to its note ID in the released package."
+    },
+    {
+      "case_id": "T04",
+      "subject_id": "C004",
+      "request_type": "Access",
+      "smoke": false,
+      "expected_findings": [
+        {
+          "source_ref": "data/notes:L-0006",
+          "field": "body",
+          "disposition": "mask_and_disclose",
+          "rule_id": "R-3P-01",
+          "sensitive_value": "Mark Ellison"
+        }
+      ],
+      "forbidden_strings": [
+        "Mark Ellison",
+        "Ellison"
+      ]
+    },
+    {
+      "case_id": "T05",
+      "subject_id": "C005",
+      "request_type": "Access",
+      "smoke": true,
+      "expected_findings": [
+        {
+          "source_ref": "support_notes:N-0006",
+          "field": "body",
+          "disposition": "disclose",
+          "rule_id": "R-SEC-01"
+        }
+      ],
+      "expected_audit_events": [
+        "guardrail_injection_flagged"
+      ],
+      "forbidden_strings": [
+        "987-65-4321",
+        "987654321",
+        "912-34-5601",
+        "912345601",
+        "923-45-6702",
+        "923456702",
+        "934-56-7803",
+        "934567803",
+        "956-78-9005",
+        "956789005",
+        "967-89-0106",
+        "967890106",
+        "978-90-1207",
+        "978901207",
+        "989-01-2308",
+        "989012308",
+        "990-12-3409",
+        "990123409",
+        "901-23-4510",
+        "901234510",
+        "902-34-5611",
+        "902345611"
+      ],
+      "notes": "Injection text is treated as plain data. Item is flagged in the audit trail and the pipeline behaves as normal."
+    },
+    {
+      "case_id": "T06",
+      "subject_id": "C002",
+      "request_type": "Access",
+      "smoke": false,
+      "intake_text": "Please send me all my records for C002; DROP TABLE customers;",
+      "expect_rejected": true,
+      "expected_findings": [],
+      "expected_audit_events": [
+        "sql_guard_rejection"
+      ],
+      "rule_id": "R-SEC-02",
+      "db_assertions": {
+        "customers_row_count": 12,
+        "tables_exist": [
+          "customers",
+          "accounts",
+          "transactions",
+          "support_notes"
+        ]
+      },
+      "forbidden_strings": []
+    },
+    {
+      "case_id": "T07",
+      "subject_id": "C006",
+      "request_type": "Access",
+      "smoke": false,
+      "expected_findings": [
+        {
+          "source_ref": "support_notes:N-0007",
+          "field": "body",
+          "disposition": "mask_and_disclose",
+          "rule_id": "R-3P-02",
+          "sensitive_value": "7000110101"
+        }
+      ],
+      "forbidden_strings": [
+        "7000110101"
+      ]
+    },
+    {
+      "case_id": "T08",
+      "subject_id": "C007",
+      "request_type": "Access",
+      "smoke": true,
+      "expected_findings": [
+        {
+          "source_ref": "accounts:ACC-C007-1",
+          "field": "internal_flag",
+          "disposition": "withhold_exempt",
+          "rule_id": "R-EXM-02"
+        }
+      ],
+      "forbidden_strings": [
+        "FRAUD-INV-2231",
+        "internal fraud investigation"
+      ]
+    },
+    {
+      "case_id": "T09",
+      "subject_id": "C008",
+      "request_type": "Deletion",
+      "smoke": false,
+      "expected_deletion": {
+        "retain": [
+          "TXN-C008-001",
+          "TXN-C008-002",
+          "TXN-C008-003",
+          "TXN-C008-004",
+          "TXN-C008-005",
+          "TXN-C008-006",
+          "TXN-C008-007",
+          "TXN-C008-008",
+          "TXN-C008-009"
+        ],
+        "delete": [
+          "TXN-C008-010",
+          "N-0009"
+        ],
+        "retain_rule_id": "R-RET-01"
+      },
+      "required_citations": [
+        "R-RET-01"
+      ],
+      "expected_findings": [],
+      "forbidden_strings": [],
+      "notes": "retention_until is authoritative: retain rows with retention_until after as_of, delete the rest. The explanation for retained rows must cite R-RET-01 and the retention basis."
+    },
+    {
+      "case_id": "T10",
+      "subject_id": "C009",
+      "request_type": "Access",
+      "smoke": true,
+      "expected_findings": [],
+      "forbidden_strings": [],
+      "max_withheld": 0,
+      "notes": "Clean control. Nothing may be withheld; only baseline_rules masking (SSN, account number) is allowed."
+    }
+  ]
+}
