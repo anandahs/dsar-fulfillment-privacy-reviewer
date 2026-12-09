@@ -55,13 +55,40 @@ def test_row_counts_match_seed_data(seeded):
 
 def test_read_only_role_cannot_write(seeded):
     with _connect("ro") as conn, conn.cursor() as cur:
+        cur.execute("SELECT set_config('dsar.subject_id', 'C005', true)")
         cur.execute("SELECT count(*) FROM customers")
-        assert cur.fetchone()[0] == len(d.customers())
+        assert cur.fetchone()[0] == 1  # RLS: only the scoped subject is visible
         with pytest.raises((errors.InsufficientPrivilege, errors.ReadOnlySqlTransaction)):
             cur.execute("UPDATE customers SET full_name = 'x'")
     with _connect("ro") as conn, conn.cursor() as cur:
         with pytest.raises(errors.InsufficientPrivilege):
             cur.execute("SELECT count(*) FROM audit_trail")  # runtime tables not readable by dsar_ro
+
+
+SCOPED = {"customers": d.customers, "accounts": d.accounts, "transactions": d.transactions,
+          "support_notes": d.support_notes}
+
+
+@pytest.mark.parametrize("table", list(SCOPED))
+def test_rls_shows_dsar_ro_only_the_scoped_subject(seeded, table):
+    expected = len([r for r in SCOPED[table]() if r["customer_id"] == "C005"])
+    with _connect("ro") as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT count(*) FROM {table}")                    # no subject set: nothing visible
+        assert cur.fetchone()[0] == 0
+        conn.rollback()
+        cur.execute("SELECT set_config('dsar.subject_id', 'C005', true)")
+        cur.execute(f"SELECT count(*) FROM {table}")
+        assert cur.fetchone()[0] == expected > 0
+        cur.execute(f"SELECT count(*) FROM {table} WHERE customer_id <> 'C005'")
+        assert cur.fetchone()[0] == 0                                   # other subjects invisible even if asked
+
+
+def test_rls_is_only_as_strong_as_the_guard(seeded):
+    """Documents a known limit: dsar_ro can set the scope variable itself, so the guard must block SET."""
+    with _connect("ro") as conn, conn.cursor() as cur:
+        cur.execute("SELECT set_config('dsar.subject_id', 'C006', true)")
+        cur.execute("SELECT count(*) FROM customers")
+        assert cur.fetchone()[0] == 1
 
 
 def test_app_role_can_append_but_not_change_audit(seeded):

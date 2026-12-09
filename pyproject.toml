@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Multi-agent banking DSAR reviewer (synthetic data only)"
 requires-python = ">=3.11"
 dependencies = [
+    "mcp>=2.3.0",
     "psycopg[binary]>=3.2",
+    "sqlglot>=30.39.0",
 ]
 
 [dependency-groups]
@@ -16,5 +18,5 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "."]
 testpaths = ["tests"]
