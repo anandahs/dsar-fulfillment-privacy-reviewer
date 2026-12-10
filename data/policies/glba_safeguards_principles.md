@@ -20,3 +20,11 @@ card numbers found in memos, notes and any other free text.
 Records that reveal a suspicious-activity report, its existence, or related internal monitoring are exempt
 from disclosure. Withhold the whole item. The disclosure package must not mention the item, confirm that it
 exists, or include any AML or SAR marker text.
+
+## R-PCI-02: Never disclose card security codes
+A card security code (CVV or CVC) must never be disclosed, not even partly. Remove the code completely. This is
+stricter than the card number rule, which allows the last four digits.
+
+## R-PII-03: Mask driver's licence numbers
+Show at most the last two characters of a driver's licence number. Applies to licence numbers in structured
+fields and in free-text notes.

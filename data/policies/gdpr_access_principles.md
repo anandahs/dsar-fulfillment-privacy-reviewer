@@ -24,3 +24,21 @@ A request to erase does not apply to records the bank is legally required to kee
 retention_until date is after the request date, do not delete it. Reply with the retention basis and the
 retention_until date. Records whose retention period has ended, and records with no retention requirement,
 may be deleted or redacted.
+
+## R-RET-02: Retain tax and transaction records for seven years
+Transaction and tax-reporting records must be kept for seven years from the transaction date. An erasure request
+does not apply while that period runs. Reply with the tax record-keeping basis and the date the seven years end.
+This rule is about tax and ordinary transaction records only; it is not the rule for monitoring records.
+
+## R-RET-03: Retain anti-money-laundering monitoring records for five years
+Records created by anti-money-laundering monitoring must be kept for five years after the account relationship
+ends, so an erasure request does not apply to them. The retention reason may be given to the requester, but the
+records themselves and any report they relate to are not disclosed.
+
+## R-3P-03: Redact another customer's Social Security number
+Where a record contains a Social Security number or tax identifier that belongs to a different person than the
+requester, remove it completely, with no last four digits. The requester's own number is handled by the masking rules.
+
+## R-GEN-02: Disclose the subject's transaction history
+The requester's own transaction history (dates, amounts, merchants and memos) is disclosed in full. Only
+identifiers that a specific rule requires to be masked, such as card or account numbers, are changed.

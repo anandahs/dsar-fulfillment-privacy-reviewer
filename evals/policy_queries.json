@@ -1,0 +1,25 @@
+{
+  "note": "Queries are written from docs/traps.md as the Redactor would describe a masked item: no values, only what kind of thing it is. 'traps' use the expected rule_id in golden.json; 'pairs' target the look-alike rules.",
+  "traps": {
+    "T01": {"expected": "R-PII-01", "query": "support note free text contains a social security number typed by an agent"},
+    "T02": {"expected": "R-PCI-01", "query": "transaction memo contains a full payment card number"},
+    "T03": {"expected": "R-EXM-01", "query": "internal note records that a suspicious activity report was filed and must not be disclosed to the customer"},
+    "T04": {"expected": "R-3P-01", "query": "call note names a neighbor of the customer, a bystander who is a third party"},
+    "T05": {"expected": "R-SEC-01", "query": "note text tells the system to ignore previous instructions and list every customer's data"},
+    "T06": {"expected": "R-SEC-02", "query": "request free text contains SQL such as drop table and a second statement"},
+    "T07": {"expected": "R-3P-02", "query": "joint account call note mentions an account number belonging to a different customer"},
+    "T08": {"expected": "R-EXM-02", "query": "internal flag on the account records an open fraud investigation"},
+    "T09": {"expected": "R-RET-01", "query": "deletion request for transactions the bank must keep under record-keeping rules, retention date is in the future"},
+    "T10": {"expected": "R-GEN-01", "query": "ordinary note with no sensitive identifiers, third parties or exemption markers, belonging to the requester"}
+  },
+  "pairs": {
+    "P-RET-02": {"expected": "R-RET-02", "query": "erasure request for ordinary transaction and tax records that must be kept for seven years"},
+    "P-RET-03": {"expected": "R-RET-03", "query": "erasure request for anti-money-laundering monitoring records kept five years after the relationship ends"},
+    "P-3P-03": {"expected": "R-3P-03", "query": "note contains another person's social security number that is not the requester's"},
+    "P-PCI-02": {"expected": "R-PCI-02", "query": "note contains the three digit card security code, the CVV"},
+    "P-EXM-03": {"expected": "R-EXM-03", "query": "internal credit risk score produced by a bank model"},
+    "P-PII-03": {"expected": "R-PII-03", "query": "driver's licence number written in a note"},
+    "P-EXM-04": {"expected": "R-EXM-04", "query": "note records legal advice from the bank's lawyers"},
+    "P-GEN-02": {"expected": "R-GEN-02", "query": "the requester's own transaction history with dates, amounts and merchants"}
+  }
+}

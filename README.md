@@ -151,6 +151,29 @@ accounts (own: disclose masked; another customer's: R-3P-02, redact) without see
 can be reversed by trying every number. Compare hashes within one server process, or set the key. Never log or store
 hashes of SSNs outside the working store.
 
+## policy MCP server (RAG over the policy rules)
+
+Stdio server with one tool, `search_policy(query)`: `uv run python -m mcp_servers.policy.server`. It returns the 3 best
+rules as `{rule_id, text, score}` (the score is the rerank score) and nothing else. The design follows
+`returns_agent_with_evals/retrieval.py` and everything runs on this machine, with no OpenAI call.
+
+1. **Index** (on the first search, in memory): each `## R-XXX-NN:` section in `data/policies` is stored in Qdrant twice,
+   as a meaning vector (`BAAI/bge-small-en-v1.5`) and a word vector (`Qdrant/bm25`), with `rule_id` and text as payload.
+2. **Search:** meaning search (10) + word search (10) -> merged with RRF (k=60) in one Qdrant call -> reranked by
+   `Xenova/ms-marco-MiniLM-L-6-v2` -> best 3.
+
+Qdrant runs in memory, so there is nothing to start and the index always matches the policy files. The three models
+(about 150 MB) download once with `uv run python scripts/download_models.py` into `.cache/fastembed`; after that
+everything works offline. The first search in a process takes a few seconds while the models load.
+
+**Queries must be masked descriptions.** A query containing an SSN, card or account number is rejected with
+`PII_IN_QUERY` before anything runs, because queries are saved in the audit trail and a Judge retry may send rewritten
+queries to a model. The server never logs a query. `MODELS_UNAVAILABLE` means the models could not load.
+
+`uv run python scripts/show_rank_change.py` prints, for each trap query in `evals/policy_queries.json`, where the
+expected rule ranks after the merge and after the rerank. `tests/test_policy_search.py` checks the expected rule is in the
+top 3 for every trap and for the look-alike rules (RET-02 vs RET-03, 3P-03, PCI-02, EXM-03 and others).
+
 ## Discoverer
 
 `agents/discoverer.py`, run with `uv run --env-file .env python scripts/discover.py --case T01 --case-id <unique id>`.
