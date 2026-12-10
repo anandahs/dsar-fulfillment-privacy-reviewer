@@ -248,6 +248,34 @@ items grouped by source record and that case's audit events. Run it locally with
   rows that stay. Errors are shown as a code or an exception type name, never the exception text.
 - Results live in `st.session_state`, so reruns of the page do not run the case again.
 
+## Redactor and Judge
+
+`scripts/review.py --case T01 [--no-judge] [--no-cache]` runs the Discoverer, the Redactor and the Judge on a golden case
+with the real servers and OpenAI models, prints the findings (no raw values) and checks them against `evals/golden.json`.
+Code: `agents/redactor.py`, `agents/judge.py`, `agents/review.py`, `agents/review_llm.py`.
+
+- **Redactor.** One finding per candidate item. Most decisions are plain rules: the baseline rules in the golden file
+  (SSN R-PII-01, account number R-PII-02, everything else R-GEN-01), entity types (SSN, card, AML and fraud markers),
+  the exemption hints from privacy-tools, and "this is the data subject's own name". Only an entity that rules cannot
+  settle (someone else's name, a reference to another customer) goes to the model. The model may only choose a rule that
+  `search_policy` returned with a rerank score above 0, and `verify_citation` must confirm it. If nothing relevant comes
+  back, the entity is redacted under R-3P-01. A note's own finding is derived by code from its entities.
+- **Notes flagged `injection_suspected` are never sent to any model** (Redactor or Judge). Their entities get the safe
+  default and the note itself is disclosed under R-SEC-01 unless masking or an exemption applies.
+- **Names in notes are not masked before model calls.** SSNs, cards and account numbers are masked first, but a person's
+  name is sent as written when the model is asked about it or when the Judge reviews a note. Synthetic data only.
+- **Judge.** One call per case scores every non-trivial finding from 0 to 1 against the rule it cites (plain
+  `disclose` under R-GEN-01 is not judged). **Pass mark: `JUDGE_PASS_MARK = 0.8`** in `agents/judge.py`. A finding at or above
+  it is saved as `passed`; below it stays `pending` with its score recorded. There is no retry yet. Judge on or off:
+  `run_review_case(..., use_judge=False)` or `--no-judge`.
+- **Models and cost.** Redactor: `OPENAI_MODEL_EXTRACT` (default `gpt-4o-mini`). Judge: `OPENAI_MODEL_JUDGE` (default
+  `gpt-5.4`, reasoning effort low). Cost is computed from the token counts the API returns, using the price table in
+  `agents/review_llm.py`. `REVIEW_COST_CAP_USD` (default 0.10) is a per-run cap: a call is refused before it is made if its
+  worst case would pass the cap. The price table is an estimate, not a bill.
+- **Cache.** Redactor and Judge answers are cached like the Discoverer's, keyed by model, prompt version and the masked
+  input. "Bypass cache" skips the read and the write. Tracing is not wired into these two calls.
+- **Audit.** `retrieval` (the fixed query and the returned rule ids) and `redaction` (counts, cost) events. No values.
+
 ## Retention
 
 Each transaction carries `retention_required`, `retention_basis` and `retention_until`. For a Deletion request,

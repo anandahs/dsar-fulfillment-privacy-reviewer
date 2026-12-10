@@ -9,10 +9,12 @@ from typing import Any
 import openai
 
 from .discoverer import DiscoveryResult, run_discovery
-from .mcp_clients import open_servers
+from .mcp_clients import open_review_servers, open_servers
 from .note_extractor import ExtractionCache, OpenAIEntityLLM
 from .tracing import Tracer
 from .golden import load_case
+from .review import ReviewResult, run_review
+from .review_llm import CostMeter, OpenAIJson, cost_cap_usd, judge_model, redactor_model
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -59,3 +61,21 @@ async def run_golden_case(case_key: str, case_id: str, llm: Any = None, errlog: 
 def _first_error(group: BaseExceptionGroup) -> BaseException:
     error = group.exceptions[0]
     return _first_error(error) if isinstance(error, BaseExceptionGroup) else error
+
+
+async def run_review_case(case_id: str, use_cache: bool = True, use_judge: bool = True, redactor_llm: Any = None,
+                          judge_llm: Any = None, errlog: Any = None) -> ReviewResult:
+    """Redactor and (optionally) Judge for a case that was already discovered. The same path the tests use."""
+    client = None
+    if redactor_llm is None or (use_judge and judge_llm is None):
+        client = openai.OpenAI()                  # raises if OPENAI_API_KEY is missing; not wrapped for tracing
+    redactor_llm = redactor_llm or OpenAIJson(client, redactor_model())
+    judge_llm = judge_llm or (OpenAIJson(client, judge_model(), reasoning_effort="low") if use_judge else None)
+    try:
+        async with open_review_servers(errlog=errlog) as (store, privacy, policy):
+            return await run_review(case_id, store=store, privacy=privacy, policy=policy, redactor_llm=redactor_llm,
+                                    redactor_model=redactor_model(), judge_llm=judge_llm, judge_model=judge_model(),
+                                    use_judge=use_judge, cache=make_cache() if use_cache else None,
+                                    meter=CostMeter(cost_cap_usd()))
+    except BaseExceptionGroup as group:
+        raise _first_error(group) from None

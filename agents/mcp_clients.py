@@ -101,6 +101,24 @@ class McpDocStore(_Tools):
         return await self.call("save_finding", kwargs)
 
 
+class McpPrivacy(_Tools):
+    async def mask(self, text: str) -> dict:
+        return await self.call("detect_and_mask_pii", {"text": text})
+
+    async def exemption_flags(self, source_ref: str, field_name: str, text: str = "",
+                              entity_types: list[str] | None = None) -> dict:
+        return await self.call("check_exemption_flags", {"source_ref": source_ref, "field_name": field_name,
+                                                         "text": text, "entity_types": entity_types or []})
+
+    async def verify_citation(self, rule_id: str) -> dict:
+        return await self.call("verify_citation", {"rule_id": rule_id})
+
+
+class McpPolicy(_Tools):
+    async def search(self, query: str) -> dict:
+        return await self.call("search_policy", {"query": query})
+
+
 def _params(module: str, env: dict | None) -> StdioServerParameters:
     return StdioServerParameters(command=sys.executable, args=["-m", module], env={**os.environ, **(env or {})},
                                  cwd=str(ROOT))
@@ -118,3 +136,18 @@ async def open_servers(errlog: Any = None, env: dict | None = None) -> AsyncIter
             await s.initialize()
             sessions.append(s)
         yield McpDsarDb(sessions[0]), McpDocStore(sessions[1])
+
+
+@asynccontextmanager
+async def open_review_servers(errlog: Any = None, env: dict | None = None
+                              ) -> AsyncIterator[tuple[McpDocStore, McpPrivacy, McpPolicy]]:
+    """Start docstore, privacy-tools and policy as stdio subprocesses for the Redactor and the Judge."""
+    errlog = errlog if errlog is not None else sys.stderr
+    async with AsyncExitStack() as stack:
+        sessions = []
+        for module in ("mcp_servers.docstore.server", "mcp_servers.privacy_tools.server", "mcp_servers.policy.server"):
+            r, w = await stack.enter_async_context(stdio_client(_params(module, env), errlog=errlog))
+            s = await stack.enter_async_context(ClientSession(r, w))
+            await s.initialize()
+            sessions.append(s)
+        yield McpDocStore(sessions[0]), McpPrivacy(sessions[1]), McpPolicy(sessions[2])
