@@ -35,9 +35,12 @@ def make_cache() -> ExtractionCache:
     return ExtractionCache(ROOT / ".cache" / "extractions")
 
 
-async def run_golden_case(case_key: str, case_id: str, llm: Any = None,
-                          errlog: Any = None) -> tuple[DiscoveryResult, list[dict]]:
-    """Run intake and discovery for a golden case. Returns the result and the saved candidate items."""
+async def run_golden_case(case_key: str, case_id: str, llm: Any = None, errlog: Any = None,
+                          use_cache: bool = True) -> tuple[DiscoveryResult, list[dict]]:
+    """Run intake and discovery for a golden case. Returns the result and the saved candidate items.
+
+    use_cache=False forces a live model call: nothing is read from or written to the extraction cache.
+    """
     case = load_case(case_key)
     tracer = Tracer.from_env()
     llm = llm or make_llm(tracer)
@@ -46,7 +49,7 @@ async def run_golden_case(case_key: str, case_id: str, llm: Any = None,
     try:
         async with open_servers(errlog=errlog) as (db, store):
             result = await run_discovery(request, db=db, store=store, llm=llm, model=model_name(),
-                                         cache=make_cache(), tracer=tracer)
+                                         cache=make_cache() if use_cache else None, tracer=tracer)
             items = (await store.get_candidates(case_id))["items"] if result.status == "discovered" else []
     except BaseExceptionGroup as group:        # the server tasks wrap the real error; callers want the real one
         raise _first_error(group) from None
@@ -56,16 +59,3 @@ async def run_golden_case(case_key: str, case_id: str, llm: Any = None,
 def _first_error(group: BaseExceptionGroup) -> BaseException:
     error = group.exceptions[0]
     return _first_error(error) if isinstance(error, BaseExceptionGroup) else error
-
-
-def candidate_rows(items: list[dict]) -> list[dict]:
-    """Display rows for the UI: field, source, entity type, flags. Raw values are left out on purpose."""
-    return [{"field": item["field_name"] or "", "source": item["source_ref"],
-             "entity type": item["meta"].get("entity_type", ""), "flags": _flags(item["meta"])} for item in items]
-
-
-def _flags(meta: dict) -> str:
-    flags = list(meta.get("flags", []))
-    if meta.get("sensitivity_flag"):
-        flags.append(f"sensitivity:{meta['sensitivity_flag']}")
-    return ", ".join(flags)

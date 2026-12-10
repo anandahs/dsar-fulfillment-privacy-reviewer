@@ -26,6 +26,7 @@ async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--case", required=True, help="golden case id, e.g. T01")
     ap.add_argument("--case-id", required=True, help="unique case_id for this run, e.g. T01-live-1")
+    ap.add_argument("--no-cache", action="store_true", help="skip the extraction cache and force a live model call")
     args = ap.parse_args()
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
 
@@ -35,7 +36,7 @@ async def main() -> int:
     tracer = Tracer.from_env()
     print(f"tracing: {'ON, project ' + tracer.project if tracer.enabled else 'off (' + tracer.reason + ')'}",
           file=sys.stderr)
-    result, _ = await live.run_golden_case(args.case, args.case_id)
+    result, _ = await live.run_golden_case(args.case, args.case_id, use_cache=not args.no_cache)
     print(json.dumps(result.trace_summary(), sort_keys=True))
     return 0
 

@@ -178,13 +178,20 @@ sends no request, and that results match with tracing on and off.
 ## UI
 
 `app.py` is a one-file Streamlit page: pick a case (T01, T03, T05, T06, T08, T10), press Run, and see the candidate
-items (field, source, entity type, flags) and that case's audit events. Run it locally with
+items grouped by source record and that case's audit events. Run it locally with
 `uv run --env-file .env streamlit run app.py --server.address 127.0.0.1`.
 
 - **Same code path.** It calls `agents/live.py: run_golden_case`, which calls the same `run_discovery` as the tests and
   `scripts/discover.py`. It uses the real OpenAI model, so `OPENAI_API_KEY` must be set. T06 is rejected before any
   model call. Tracing stays off unless `LANGSMITH_TRACING=true`.
-- **No raw values on screen.** The items table has no value column. Audit events are read as `dsar_app` (SELECT only,
+- **Grouped view** (`agents/item_view.py`). A summary line (items per table, sensitive count, flagged records), then
+  one expander each for Customer, Accounts, Support notes, Note files and Transactions (collapsed by default). Fields use
+  plain names (`(other columns)`, `note text`). Note entities such as `aml_marker` are bullets under their note, by type
+  only. `sensitivity:internal` is an orange label and `injection_suspected` a red one. Sensitive means `customers.ssn`,
+  `accounts.account_number`, `accounts.internal_flag`, and entities of type ssn, card_number, aml_marker, fraud_marker or
+  other_customer_reference. Names and memos are not counted as sensitive.
+- **Bypass cache.** The "Bypass cache for this run" checkbox (off by default) forces a live model call for that run.
+- **No raw values on screen.** The grouped view holds no values at all. Audit events are read as `dsar_app` (SELECT only,
   scoped to the case id), and any detail that fails the leak check is replaced by a "withheld" marker.
 - **Every click is a new case.** Case ids look like `T01-ui-<timestamp>`. Audit rows are immutable, so each run adds
   rows that stay. Errors are shown as a code or an exception type name, never the exception text.
