@@ -6,7 +6,7 @@ Two jobs:
   * mask(): redact SSNs and cards anywhere in a value, for tracing. It is the last-resort backstop for LangSmith
     payloads, behind spans that already carry only IDs and counts.
 
-The patterns come from docstore's leakcheck (imported, not copied or edited). Step 4's privacy-tools will unify them.
+The patterns come from common/pii_patterns.py, shared with the leak check and the privacy-tools server.
 """
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from mcp_servers.docstore.leakcheck import SSN_RE, find_leaks, iter_card_spans
+from common.pii_patterns import CARD, LEAK_KINDS, SSN, Span, find_pii
+from mcp_servers.docstore.leakcheck import find_leaks
 
 REDACTED_SSN = "[REDACTED-SSN]"
 REDACTED_CARD = "[REDACTED-CARD]"
@@ -38,43 +39,44 @@ class MaskedNote:
     entities: tuple[RegexEntity, ...]
 
 
-def _replace_spans(text: str, spans: list[tuple[int, int]], repl) -> str:
+TAGS = {SSN: "SSN", CARD: "CARD"}
+ENTITY_TYPES = {SSN: "ssn", CARD: "card_number"}
+
+
+def _replace_spans(text: str, spans: list[Span], replacement) -> str:
+    """Rebuild the text with each span replaced by replacement(kind, original_text)."""
     out, pos = [], 0
-    for start, end in spans:
-        out.append(text[pos:start])
-        out.append(repl(text[start:end]))
-        pos = end
+    for span in spans:
+        out.append(text[pos:span.start])
+        out.append(replacement(span.kind, text[span.start:span.end]))
+        pos = span.end
     out.append(text[pos:])
     return "".join(out)
 
 
 def mask_for_llm(text: str) -> MaskedNote:
-    """Replace SSNs and Luhn-valid cards with placeholders, in order of appearance, and report them.
+    """Replace SSNs and Luhn-valid cards with placeholders and report what was replaced.
 
-    SSNs are replaced first: they break up a run like "987-65-4321 4111 1111 1111 1111" so the card is then found
-    on its own digit-group boundaries.
+    The same value gets the same placeholder. SSNs are numbered first, then cards, each in order of appearance.
     """
+    spans = find_pii(text, LEAK_KINDS)
+    names: dict[str, str] = {}
     entities: list[RegexEntity] = []
-    seen: dict[str, str] = {}
-    counters = {"CARD": 0, "SSN": 0}
-
-    def placeholder(tag: str, etype: str, raw: str) -> str:
-        if raw not in seen:
-            counters[tag] += 1
-            seen[raw] = f"[{tag}_{counters[tag]}]"
-            entities.append(RegexEntity(etype, raw))
-        return seen[raw]
-
-    out = SSN_RE.sub(lambda m: placeholder("SSN", "ssn", m.group(0)), text)
-    out = _replace_spans(out, iter_card_spans(out), lambda raw: placeholder("CARD", "card_number", raw))
+    for kind in (SSN, CARD):
+        for span in (s for s in spans if s.kind == kind):
+            raw = text[span.start:span.end]
+            if raw not in names:
+                names[raw] = f"[{TAGS[kind]}_{sum(1 for e in entities if e.type == ENTITY_TYPES[kind]) + 1}]"
+                entities.append(RegexEntity(ENTITY_TYPES[kind], raw))
+    out = _replace_spans(text, spans, lambda kind, raw: names[raw])
     if find_leaks(out):                                            # belt and braces: fail closed
         raise MaskingError("masked text still contains a full SSN or card number")
     return MaskedNote(out, tuple(entities))
 
 
 def mask_text(text: str) -> str:
-    out = SSN_RE.sub(REDACTED_SSN, text)
-    return _replace_spans(out, iter_card_spans(out), lambda raw: REDACTED_CARD)
+    redacted = {SSN: REDACTED_SSN, CARD: REDACTED_CARD}
+    return _replace_spans(text, find_pii(text, LEAK_KINDS), lambda kind, raw: redacted[kind])
 
 
 def mask(value: Any) -> Any:

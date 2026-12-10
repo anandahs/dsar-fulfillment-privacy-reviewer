@@ -123,6 +123,34 @@ the audit log itself: the caller (the Discoverer's MCP client wrapper) forwards 
 **Tests and the audit table.** `audit_trail` is immutable, so test rows stay. Every test uses a unique `TEST-<run>`
 `case_id`. Candidates and findings from tests are removed through the admin connection.
 
+## privacy-tools MCP server
+
+Stdio server for deterministic privacy checks: `uv run python -m mcp_servers.privacy_tools.server`. It has no database,
+no network and no model, and its logs name only the tool and fixed codes, never the input.
+
+| Tool | Purpose |
+| --- | --- |
+| `detect_and_mask_pii(text)` | Masks SSNs as `XXX-XX-1234` (R-PII-01), cards as `XXXX XXXX XXXX 1111` (R-PCI-01) and account numbers to the last four (R-PII-02). Returns `masked_text` and one detection per number: kind, rule ID, position, masked form, `last4` and a short keyed `hash`. It never returns an original number, and it fails closed (`MASKING_FAILED`) if one would remain. |
+| `check_exemption_flags(source_ref, field_name, text?, entity_types?)` | Hints, not decisions: a SAR or AML marker gives R-EXM-01, a non-empty `accounts.internal_flag` or a fraud-investigation marker gives R-EXM-02. It returns the rule ID and which signal fired, never the text. |
+| `verify_citation(rule_id, quote?)` | Checks that the rule exists in `data/policies` and that an optional quote is verbatim text of that rule (whitespace ignored). |
+
+Masking runs before any model sees a note. The patterns live in one place, `common/pii_patterns.py`: the docstore leak
+check, the LLM placeholders, the LangSmith mask and this server all call `find_pii` and choose their kinds. The leak
+check, LLM mask and LangSmith mask look for SSN and card only. This server also looks for account numbers.
+
+**What counts as a number.** An SSN has separators (`987-65-4321`, spaces or dots), or is nine bare digits with `ssn` or
+`social` within 20 characters before it. A card is a Luhn-valid 13 to 19 digit number. An account number is any
+standalone 10 to 12 digit number. 13-digit timestamps and IDs, dates and `TXN-` IDs are untouched.
+**Known false positive: a bare 10-digit phone number is masked as an account number.** Phone numbers written with
+separators are not.
+
+**Comparing accounts.** Each detection carries `last4` and a 12-character `hash` (HMAC-SHA256 of the digits). The same
+number gives the same hash in any format, so the Redactor can compare a number in a note with the requester's own
+accounts (own: disclose masked; another customer's: R-3P-02, redact) without seeing either. The hash is keyed with
+`PRIVACY_HASH_KEY`, or a random key per server process if unset, because a short unkeyed hash of a 9 to 12 digit number
+can be reversed by trying every number. Compare hashes within one server process, or set the key. Never log or store
+hashes of SSNs outside the working store.
+
 ## Discoverer
 
 `agents/discoverer.py`, run with `uv run --env-file .env python scripts/discover.py --case T01 --case-id <unique id>`.
