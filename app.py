@@ -18,12 +18,13 @@ def run_case(case_key: str, use_cache: bool, use_judge: bool) -> dict:
     """Run one case with the real Discoverer, Redactor and (optionally) Judge, and collect what the page shows."""
     case_id = live.new_case_id(case_key)
     run = {"case_key": case_key, "case_id": case_id, "status": "", "message": "", "view": item_view.build_view([]),
-           "findings": [], "review": {}, "package": None}
+           "findings": [], "review": {}, "retrieval": [], "package": None}
     try:
         result, items = asyncio.run(live.run_golden_case(case_id=case_id, case_key=case_key, use_cache=use_cache))
         run.update(status=result.status, message=result.reason_code or "", view=item_view.build_view(items))
         if result.status == "discovered":
-            run["review"] = asyncio.run(live.run_review_case(case_id, use_cache=use_cache, use_judge=use_judge)).summary()
+            review = asyncio.run(live.run_review_case(case_id, use_cache=use_cache, use_judge=use_judge))
+            run["review"], run["retrieval"] = review.summary(), review.retrieval_checks
             run["findings"] = read_findings(case_id)
     except CaseFailed as error:
         run.update(status="failed", message=f"{error.code} at {error.stage}")
@@ -137,6 +138,20 @@ def show_findings(run: dict) -> list[dict]:
     return attention
 
 
+def show_retrieval(checks: list[dict]) -> None:
+    """What the policy search returns for the note-level items the rules decided. For information only."""
+    with st.expander(f"Policy search for rule-decided note items ({len(checks)})"):
+        st.caption("Each query is built from the entity type and the decision only, never from note text. "
+                   "A mismatch is information for you: it changes no status and is not in the check list.")
+        if not checks:
+            st.caption("Nothing to confirm: every note item was a plain disclosure.")
+            return
+        rows = [{"query": c["query"], "items": c["items"], "top 3 rules": ", ".join(c["top_rules"]),
+                 "rule chosen": ", ".join(c["chosen_in_top3"]),
+                 "in top 3": "yes" if all(c["chosen_in_top3"].values()) else "no"} for c in checks]
+        st.dataframe(rows, width="stretch", alt="Policy search results for rule-decided note items")
+
+
 def show_signoff(run: dict, attention: list[dict]) -> None:
     st.subheader("Human sign-off")
     done = run.get("signoff") or any(row["status"] in ("approved", "rejected") for row in run["findings"])
@@ -188,7 +203,9 @@ if run:
     show_status(run)
     if run["findings"]:
         st.subheader("Findings")
-        show_signoff(run, show_findings(run))
+        attention = show_findings(run)
+        show_retrieval(run["retrieval"])
+        show_signoff(run, attention)
         show_release(run)
     st.subheader("Candidate items")
     show_items(run["view"])

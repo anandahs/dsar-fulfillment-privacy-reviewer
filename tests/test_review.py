@@ -177,7 +177,7 @@ def test_retry_fixes_a_wrong_model_decision_and_logs_old_and_new_query():
     assert retry["outcome"] == "retried" and retry["reason_code"] == "wrong_disposition" and retry["attempt"] == 1
     assert retry["old_query"] != retry["new_query"] == "redact the name of a bystander in a customer note"
     assert (retry["old_score"], retry["new_score"]) == (0.2, 0.95)
-    assert len(events_of(cid, "retrieval")) == 2                       # the first search and the retry's
+    assert len([e for e in events_of(cid, "retrieval") if "purpose" not in e]) == 2   # the first search and the retry's
 
 
 def test_retries_stop_after_two_and_the_finding_stays_pending():
@@ -215,3 +215,67 @@ def test_a_judge_without_a_new_query_ends_the_retry_and_says_so():
     cid, _ = review("t04-noquery", "C004", redactor_llm=redactor_choice("withhold_exempt", "R-3P-01"),
                     judge_llm=judge_llm, use_judge=True)
     assert [e["outcome"] for e in events_of(cid, "judge_retry")] == ["no_new_query"]
+
+
+# ------------------------------------------------------------------ retrieval visibility for rule-decided note items
+from agents import retrieval_check                                    # noqa: E402
+from agents.mcp_clients import ToolCallError                          # noqa: E402
+from agents.packager import needs_attention                           # noqa: E402
+
+
+def visibility_events(cid):
+    return [d for d in events_of(cid, "retrieval") if d.get("purpose") == "visibility"]
+
+
+def test_rule_decided_note_items_log_a_retrieval_event_with_the_top_rules():
+    cid, result = review("t01-vis", "C001", judge_llm=judge_all(1.0), use_judge=True)
+    by_query = {e["query"]: e for e in visibility_events(cid)}
+    ssn = by_query["mask a social security number"]
+    assert ssn["top_rules"][0] == "R-PII-01" and ssn["chosen_in_top3"] == {"R-PII-01": True}
+    assert [c["query"] for c in result.retrieval_checks] == list(by_query)
+
+
+def test_the_queries_come_from_a_fixed_vocabulary_never_from_note_text():
+    allowed = {f"{v} {t}" for v in retrieval_check.VERBS.values()
+               for t in [*retrieval_check.THINGS.values(), retrieval_check.NOTE_THING, retrieval_check.FLAGGED_NOTE_THING]}
+    cid, result = review("t03-vis", "C003", judge_llm=judge_all(1.0), use_judge=True)
+    assert result.retrieval_checks and all(c["query"] in allowed for c in result.retrieval_checks)
+    assert "SAR" not in json.dumps(visibility_events(cid)) and "Unusual" not in json.dumps(visibility_events(cid))
+
+
+def test_a_mismatch_changes_no_status_and_adds_nothing_to_the_attention_list(monkeypatch):
+    # force a mismatch: ask about a plain note, so the rules the Redactor chose (R-PII-01) are not in the top 3
+    monkeypatch.setattr(retrieval_check, "query_for", lambda d, flagged: "disclose a customer support note")
+    cid, result = review("t01-mismatch", "C001", judge_llm=judge_all(1.0), use_judge=True)
+    assert result.retrieval_checks and any(not all(c["chosen_in_top3"].values()) for c in result.retrieval_checks)
+    rows = _rows("SELECT disposition, rule_id, status FROM dsar_findings WHERE case_id = %s", (cid,))
+    assert not any(needs_attention({"disposition": d, "rule_id": r, "status": s}) for d, r, s in rows)
+    assert {s for d, r, s in rows if (d, r) != ("disclose", "R-GEN-01")} == {"passed"} and result.failed_ids() == []
+
+
+def test_plain_general_disclosures_are_not_searched_at_all():
+    script = {"data/notes:L-0001": [entities_json([("person_name", "Imani Brooks")])]}
+    cid, result = review("t10-plain", "C009", judge_llm=judge_all(1.0), use_judge=True, script=script)
+    assert result.retrieval_checks == [] and visibility_events(cid) == []
+
+
+def test_a_failing_policy_search_never_stops_the_review():
+    class Broken:
+        async def search(self, query):
+            raise ToolCallError("search_policy", {"error": {"code": "MODELS_UNAVAILABLE"}})
+
+    class Tools:
+        policy, auditor = Broken(), None
+    d = redactor.Decision("i", "support_notes:N-1", "body", "x", "mask_and_disclose", "R-PII-01", "y", entity_type="ssn")
+    assert asyncio.run(retrieval_check.check_retrieval(Tools(), [d], set())) == []
+
+
+def test_only_note_level_rule_decisions_are_checked():
+    def mk(ref, field, by, kind=None, disposition="mask_and_disclose", rule="R-PII-01"):
+        return redactor.Decision("i", ref, field, "x", disposition, rule, entity_type=kind, decided_by=by)
+    wanted = retrieval_check.wanted
+    assert wanted(mk("support_notes:N-1", "body", "rule")) and wanted(mk("data/notes:L-1", "body", "rule", "ssn"))
+    assert wanted(mk("support_notes:N-1", "body", "rule", disposition="disclose", rule="R-SEC-01"))   # injection note
+    assert not wanted(mk("support_notes:N-1", "body", "rule", disposition="disclose", rule="R-GEN-01"))
+    assert not wanted(mk("support_notes:N-1", "body", "model", "person_name"))     # the model path has its own search
+    assert not wanted(mk("support_notes:N-1", "*", "rule")) and not wanted(mk("customers:C001", "ssn", "rule"))

@@ -18,6 +18,7 @@ from .judge import JUDGE_PASS_MARK, Verdict, judge_decisions
 from .mcp_clients import ToolCallError
 from .note_extractor import ExtractionCache
 from .redactor import Decision, ReviewFailed, Tools, decide_all, redecide, rule_text
+from .retrieval_check import check_retrieval
 from .review_llm import CostMeter
 
 MAX_RETRIES = 2
@@ -30,6 +31,7 @@ class ReviewResult:
     retries: dict[str, int] = field(default_factory=dict)        # item_id -> number of retries used
     judge_used: bool = False
     cost_usd: float = 0.0
+    retrieval_checks: list[dict] = field(default_factory=list)   # for display only: never changes a status
 
     def failed_ids(self) -> list[str]:
         return [item_id for item_id, score in self.scores.items() if score < JUDGE_PASS_MARK]
@@ -135,6 +137,8 @@ async def run_review(case_id: str, *, store, privacy, policy, redactor_llm, reda
         judge_tools = Tools(privacy, policy, auditor, judge_llm, judge_model, cache, meter)
         decisions, verdicts, result.retries = await judge_with_retries(items, decisions, tools, judge_tools, auditor)
         result.decisions, result.scores, result.judge_used = decisions, scores_of(verdicts), True
+    flagged = {d.source_ref for d in result.decisions if d.judge_skip}
+    result.retrieval_checks = await check_retrieval(tools, result.decisions, flagged)
     for d in result.decisions:
         await save_finding(store, case_id, d, result.scores, result.retries)
     result.cost_usd = meter.spent

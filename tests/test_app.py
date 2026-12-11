@@ -52,7 +52,7 @@ def page_text(at: AppTest) -> str:
 
 
 def expanders(at: AppTest) -> dict:
-    return {e.label: e.proto.expanded for e in at.expander if not e.label.startswith("Plain disclosures")}
+    return {e.label: e.proto.expanded for e in at.expander if not e.label.startswith(("Plain disclosures", "Policy search"))}
 
 
 def test_page_offers_the_six_cases_and_shows_nothing_before_a_run():
@@ -267,3 +267,17 @@ def test_a_case_can_only_be_signed_off_once():
     import asyncio
     with pytest.raises(Exception):
         asyncio.run(live_module.run_signoff(at.session_state["last_run"]["case_id"], "rejected", "Other", True))
+
+
+def test_policy_search_expander_lists_the_rule_decided_items_and_skips_plain_disclosures():
+    at = run_app("T01")
+    assert any(e.label.startswith("Policy search for rule-decided note items (2)") for e in at.expander)
+    table_ = next(df.value for df in at.dataframe if "top 3 rules" in df.value.columns)
+    assert set(table_["in top 3"]) == {"yes"} and "mask a social security number" in set(table_["query"])
+    assert not any("Check these first" in w.proto.title for w in at.warning)
+
+
+def test_policy_search_expander_says_so_when_there_is_nothing_to_confirm():
+    at = run_app("T10")                                        # only plain disclosures
+    assert any(e.label == "Policy search for rule-decided note items (0)" for e in at.expander)
+    assert "Nothing to confirm" in " ".join(c.value for c in at.caption)

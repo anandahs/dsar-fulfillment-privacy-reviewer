@@ -280,6 +280,12 @@ Code: `agents/redactor.py`, `agents/judge.py`, `agents/review.py`, `agents/revie
   `gpt-5.4`, reasoning effort low). Cost is computed from the token counts the API returns, using the price table in
   `agents/review_llm.py`. `REVIEW_COST_CAP_USD` (default 0.10) is a per-run cap: a call is refused before it is made if its
   worst case would pass the cap. The price table is an estimate, not a bill.
+- **Retrieval visibility** (`agents/retrieval_check.py`). For note-level items the rules decided (entities in notes and the
+  notes themselves), the Redactor also runs `search_policy` with a fixed query built only from the entity type and the
+  disposition ("mask a social security number"), never from note text. One `retrieval` audit event per distinct query holds
+  the top 3 rules and whether each rule it chose is among them. The app shows these in an expander. A mismatch is
+  information only: it changes no status or score and is not added to "Check these first". No model call is added; the
+  extra cost is about 0.03 s per search. Plain disclosures under R-GEN-01 are left out (nothing to confirm).
 - **Cache.** Redactor and Judge answers are cached like the Discoverer's, keyed by model, prompt version and the masked
   input. "Bypass cache" skips the read and the write. Tracing is not wired into these two calls.
 - **Audit.** `retrieval` (the fixed query and the returned rule ids) and `redaction` (counts, cost) events. No values.
