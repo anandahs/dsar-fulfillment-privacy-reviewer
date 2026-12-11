@@ -37,6 +37,7 @@ Init scripts in `db/init` run once on an empty volume. To rebuild from scratch: 
 - [T01 case walkthrough](docs/T01_case_walkthrough.md): one request followed step by step, with every input and output. Read this first.
 - [Pipeline walkthrough](docs/pipeline_walkthrough.html): an animated tour of the pipeline. GitHub shows HTML as source, so download the file (Raw, then Save as) and open it in your browser.
 - [Where to work](docs/WHERE_TO_WORK.md): the lanes the squad can pick up.
+- [Squad plan for the next 3 weeks](docs/SQUAD_PLAN_3_WEEKS.md): the lanes, the three new agents and the rules every task follows.
 
 ## Layout
 
