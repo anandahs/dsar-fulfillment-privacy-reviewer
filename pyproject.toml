@@ -26,3 +26,5 @@ package = false
 [tool.pytest.ini_options]
 pythonpath = ["scripts", "."]
 testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: starts real MCP servers, Postgres or models (run with: pytest -m \"\")"]
