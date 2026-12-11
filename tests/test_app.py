@@ -324,3 +324,12 @@ def test_judge_off_in_the_sidebar_skips_the_judge_step():
     assert ":material/radio_button_unchecked: **judge** · LLM · not run" in page_text(at)
     assert "Judge off" in " ".join(c.value for c in at.caption)
     assert at.session_state["last_run"]["review"]["judge_used"] is False
+
+
+def test_sidebar_caption_shows_the_three_models_in_order_and_the_pass_mark(monkeypatch):
+    monkeypatch.setenv("OPENAI_MODEL_EXTRACT", "extract-x")
+    monkeypatch.setenv("OPENAI_MODEL_JUDGE", "judge-x")
+    at = AppTest.from_file(APP).run()
+    text = " ".join(c.value for c in at.sidebar.caption)
+    assert text.index("Discoverer model: extract-x") < text.index("Redactor model:") < text.index("Judge model: judge-x")
+    assert "Judge pass mark: 0.8" in text

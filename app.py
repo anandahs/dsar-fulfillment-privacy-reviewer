@@ -231,7 +231,7 @@ with st.sidebar:
     st.divider()
     use_judge = st.checkbox("Judge on", value=True, key="judge_on")
     bypass_cache = st.checkbox("Bypass cache for this run", value=False, key="bypass_cache")
-    st.caption(f"Redactor model: {redactor_model()}  \nJudge model: {judge_model()}  \n"
+    st.caption(f"Discoverer model: {live.model_name()}  \nRedactor model: {redactor_model()}  \nJudge model: {judge_model()}  \n"
                f"Judge pass mark: {JUDGE_PASS_MARK}")
 
 st.title("DSAR reviewer")
