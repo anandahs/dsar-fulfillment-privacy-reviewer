@@ -9,13 +9,13 @@ from typing import Any
 import openai
 
 from .discoverer import DiscoveryResult, run_discovery
-from .mcp_clients import open_review_servers, open_servers
+from tools import open_review_servers, open_servers
 from .note_extractor import ExtractionCache, OpenAIEntityLLM
-from .tracing import Tracer
+from tools import Tracer
 from golden_dataset import load_case
 from .packager import build_package, sign_off
 from .review import ReviewResult, run_review
-from .review_llm import CostMeter, OpenAIJson, cost_cap_usd, judge_model, redactor_model
+from tools import CostMeter, OpenAIJson, cost_cap_usd, judge_model, redactor_model
 
 ROOT = Path(__file__).resolve().parent.parent
 

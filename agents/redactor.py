@@ -21,7 +21,7 @@ from prompts import REDACTOR, REDACTOR_AFTER_JUDGE, REDACTOR_RETRY, REDACTOR_VER
 
 from .discoverer import Auditor
 from .note_extractor import ExtractionCache
-from .review_llm import CostMeter
+from tools import CostMeter
 
 REDACTED = "[REDACTED]"
 INJECTION_RULE = "R-SEC-01"

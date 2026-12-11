@@ -11,7 +11,7 @@ import pytest
 
 import seed
 from agents.discoverer import run_discovery
-from agents.mcp_clients import ToolCallError, open_servers
+from tools import ToolCallError, open_servers
 
 RUN = uuid.uuid4().hex[:10]
 

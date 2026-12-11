@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from agents import live  # noqa: E402
-from agents.tracing import Tracer  # noqa: E402
+from tools import Tracer  # noqa: E402
 
 
 async def main() -> int:

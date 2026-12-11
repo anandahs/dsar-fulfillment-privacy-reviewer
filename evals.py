@@ -11,7 +11,7 @@ import asyncio
 import sys
 
 from agents import live
-from agents.findings_reader import read_findings
+from tools import read_findings
 from golden_dataset import load_case
 
 

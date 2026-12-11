@@ -6,7 +6,7 @@ import pytest
 import seed_data as d
 from agents.discoverer import CaseFailed, TruncatedResultError
 from guardrails import IntakeRejected
-from agents.mcp_clients import AuditWriteError, ToolCallError
+from tools import AuditWriteError, ToolCallError
 from agents.discoverer import Auditor, GuardForwardingDb
 from discoverer_helpers import (GOOD_ENTITIES, CannedLLM, RejectingDb, SpyDb, SpyStore, TruncatingDb, audit, audit_types,
                                 candidates, case_id, cleanup_cases, entities_json, require_services, run_case, _rows)
@@ -253,7 +253,7 @@ def test_real_guard_rejection_round_trip_reaches_the_audit_trail():
     """Hostile input sent to the real dsar-db server: its audit_event lands in audit_trail via docstore."""
     import asyncio
     import os
-    from agents.mcp_clients import open_servers
+    from tools import open_servers
     cid = case_id("gl")
 
     async def go():
@@ -278,7 +278,7 @@ def test_invalid_intake_with_a_usable_case_id_is_rejected_and_audited():
     import asyncio
     import os
     from agents.discoverer import run_discovery
-    from agents.mcp_clients import open_servers
+    from tools import open_servers
     cid = case_id("inv")
 
     async def go():

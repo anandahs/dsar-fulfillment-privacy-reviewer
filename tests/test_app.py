@@ -6,7 +6,8 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import seed_data as d
-from agents import audit_reader, live
+import tools as audit_reader
+from agents import live
 from discoverer_helpers import GOOD_ENTITIES, CannedLLM, cleanup_cases, entities_json, require_services
 from review_helpers import judge_all, redactor_choice
 

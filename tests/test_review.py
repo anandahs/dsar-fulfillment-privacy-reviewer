@@ -9,9 +9,9 @@ import pytest
 os.environ.setdefault("HF_HUB_OFFLINE", "1")                 # the policy models are already downloaded
 
 from agents import judge, live, redactor
-from agents.findings_reader import read_findings
+from tools import read_findings
 from agents.note_extractor import ExtractionCache
-from agents.review_llm import CostCapExceeded
+from tools import CostCapExceeded
 from discoverer_helpers import CannedLLM, audit, case_id, cleanup_cases, entities_json, require_services, run_case, _rows
 from evals import golden_misses
 from review_helpers import FakeJson, judge_all, judge_by, redactor_by, redactor_choice
@@ -219,7 +219,7 @@ def test_a_judge_without_a_new_query_ends_the_retry_and_says_so():
 
 # ------------------------------------------------------------------ retrieval visibility for rule-decided note items
 from agents import retrieval_check                                    # noqa: E402
-from agents.mcp_clients import ToolCallError                          # noqa: E402
+from tools import ToolCallError                          # noqa: E402
 from agents.packager import needs_attention                           # noqa: E402
 
 

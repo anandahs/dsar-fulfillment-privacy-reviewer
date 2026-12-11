@@ -6,7 +6,7 @@ them. This is for the reviewer to see. A mismatch changes nothing: not a status,
 """
 from __future__ import annotations
 
-from .mcp_clients import ToolCallError
+from tools import ToolCallError
 from .redactor import GENERAL_RULE, Decision, Tools
 
 VERBS = {"mask_and_disclose": "mask", "withhold_exempt": "withhold", "disclose": "disclose"}
