@@ -11,7 +11,7 @@ import seed_data as d
 import guardrails as g
 from guardrails import IntakeRequest
 from tools import ToolCallError, parse_tool_error
-from agents.note_extractor import (ExtractionCache, ExtractionError, NoteEntities, OpenAIEntityLLM,
+from agents.discoverer import (ExtractionCache, ExtractionError, NoteEntities, OpenAIEntityLLM,
                                    extract_entities, validate_entities)
 from checks import MaskingError, mask, mask_for_llm
 from mcp_servers.docstore.leakcheck import find_leaks

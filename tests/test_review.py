@@ -10,7 +10,7 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")                 # the policy models
 
 from agents import judge, live, redactor
 from tools import read_findings
-from agents.note_extractor import ExtractionCache
+from agents.discoverer import ExtractionCache
 from tools import CostCapExceeded
 from discoverer_helpers import CannedLLM, audit, case_id, cleanup_cases, entities_json, require_services, run_case, _rows
 from evals import golden_misses

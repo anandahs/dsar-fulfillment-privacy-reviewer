@@ -176,7 +176,7 @@ def test_bypass_checkbox_is_off_by_default_and_turns_the_cache_off_for_that_run(
 
 def test_no_cache_calls_the_model_again_and_writes_nothing(tmp_path, monkeypatch):
     import asyncio
-    from agents.note_extractor import ExtractionCache
+    from agents.discoverer import ExtractionCache
     monkeypatch.setattr(live, "make_cache", lambda: ExtractionCache(tmp_path))
     llm = CannedLLM()
 

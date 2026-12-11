@@ -20,7 +20,7 @@ from mcp_servers.privacy_tools.citations import load_rules
 from prompts import REDACTOR, REDACTOR_AFTER_JUDGE, REDACTOR_RETRY, REDACTOR_VERSION
 
 from .discoverer import Auditor
-from .note_extractor import ExtractionCache
+from .discoverer import ExtractionCache
 from tools import CostMeter
 
 REDACTED = "[REDACTED]"

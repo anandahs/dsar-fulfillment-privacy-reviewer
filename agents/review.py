@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from .discoverer import Auditor
 from .judge import JUDGE_PASS_MARK, Verdict, judge_decisions
 from tools import ToolCallError
-from .note_extractor import ExtractionCache
+from .discoverer import ExtractionCache
 from .redactor import Decision, ReviewFailed, Tools, decide_all, redecide, rule_text
 from .retrieval_check import check_retrieval
 from tools import CostMeter

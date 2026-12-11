@@ -12,7 +12,7 @@ import openai
 import pytest
 
 import seed_data as d
-from agents.note_extractor import OpenAIEntityLLM
+from agents.discoverer import OpenAIEntityLLM
 from tools import Tracer
 from mcp_servers.docstore.leakcheck import find_leaks
 from discoverer_helpers import audit, candidates, cleanup_cases, require_services, run_case

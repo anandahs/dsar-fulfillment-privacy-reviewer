@@ -10,7 +10,7 @@ import openai
 
 from .discoverer import DiscoveryResult, run_discovery
 from tools import open_review_servers, open_servers
-from .note_extractor import ExtractionCache, OpenAIEntityLLM
+from .discoverer import ExtractionCache, OpenAIEntityLLM
 from tools import Tracer
 from golden_dataset import load_case
 from .packager import build_package, sign_off
