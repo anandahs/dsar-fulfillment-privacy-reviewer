@@ -56,3 +56,16 @@ def test_signed_off_and_released_run_everything():
 def test_the_lines_hold_counts_and_codes_only():
     text = " ".join(line for step in build_steps(make_run()) for line in step["lines"])
     assert "27 findings" in text and "4 judged" in text.replace("judged", "judged") and "$0.0055" in text
+
+
+def test_summary_wording_for_waiting_stopped_approved_and_released_runs():
+    from graph import steps_summary
+
+    def title(**changes):
+        run = make_run(**changes)
+        return steps_summary(build_steps(run), run)
+    assert title() == "5 of 7 done, waiting for sign-off"
+    assert title(status="rejected", message="X", findings=[], review={}, retrieval=[]) == "0 of 7 done, stopped at intake"
+    assert title(findings=[{"status": "approved"}]) == "6 of 7 done, approved, ready to release"
+    assert title(findings=[{"status": "rejected"}]) == "6 of 7 done, rejected"
+    assert title(findings=[{"status": "approved"}], package={"items": 3}) == "7 of 7 done, released"

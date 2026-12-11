@@ -271,3 +271,18 @@ def build_steps(run: dict) -> list[dict]:
         shown = [run["message"]] if state == STOPPED and run["status"] != "rejected" else lines[name]
         steps.append({"name": name, "kind": kind, "state": state, "lines": shown})
     return steps
+
+
+def steps_summary(steps: list[dict], run: dict) -> str:
+    """The expander title: how many steps are done and what the run is waiting for."""
+    done = sum(1 for s in steps if s["state"] == RAN)
+    total = len(steps)
+    stopped = next((s["name"] for s in steps if s["state"] == STOPPED), None)
+    if stopped:
+        return f"{done} of {total} done, stopped at {stopped}"
+    if run.get("package"):
+        return f"{done} of {total} done, released"
+    decision = signoff_of(run)
+    if decision:
+        return f"{done} of {total} done, {decision}" + (", ready to release" if decision == "approved" else "")
+    return f"{done} of {total} done, waiting for sign-off"

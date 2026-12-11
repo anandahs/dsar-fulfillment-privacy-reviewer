@@ -10,7 +10,7 @@ from agents.discoverer import CaseFailed
 from tools import read_findings
 from agents.packager import ReleaseBlocked, SignOffRefused, needs_attention
 from agents.redactor import ReviewFailed
-from graph import NOT_RUN, RAN, build_graph, build_steps, initial_state
+from graph import NOT_RUN, RAN, build_graph, build_steps, initial_state, steps_summary
 from agents.judge import JUDGE_PASS_MARK
 from tools import CostCapExceeded, judge_model, redactor_model
 
@@ -161,7 +161,7 @@ STEP_ICONS = {RAN: ":material/check_circle:", NOT_RUN: ":material/radio_button_u
 
 def show_steps(run: dict) -> None:
     steps = build_steps(run)
-    with st.expander(f"Workflow steps ({sum(1 for step in steps if step['state'] == RAN)} of {len(steps)} ran)"):
+    with st.expander(f"Workflow steps ({steps_summary(steps, run)})"):
         for step in steps:
             st.markdown(f"{STEP_ICONS[step['state']]} **{step['name']}** · {step['kind']} · {step['state']}")
             for line in step["lines"]:

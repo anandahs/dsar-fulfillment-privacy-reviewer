@@ -111,7 +111,7 @@ def test_t10_note_files_get_their_own_expander():
 def test_t06_is_rejected_with_no_items_and_a_guard_event():
     at = run_app("T06")
     assert len(at.warning) == 1 and "INTAKE_SQL_MUTATION" in at.warning[0].value
-    assert [e.label for e in at.expander] == ["Workflow steps (0 of 7 ran)"] and "**0 items**" in page_text(at)
+    assert [e.label for e in at.expander] == ["Workflow steps (0 of 7 done, stopped at intake)"] and "**0 items**" in page_text(at)
     assert list(table(at)["event"]) == ["case_started", "guardrail_sql_rejected"]
 
 
@@ -311,7 +311,7 @@ def test_the_t06_try_button_shows_a_stopped_intake_step():
 
 def test_workflow_steps_expander_lists_what_ran():
     at = run_app("T01")
-    assert any(e.label == "Workflow steps (5 of 7 ran)" for e in at.expander)
+    assert any(e.label == "Workflow steps (5 of 7 done, waiting for sign-off)" for e in at.expander)
     text = page_text(at)
     assert ":material/check_circle: **judge** · LLM · ran" in text
     assert ":material/radio_button_unchecked: **human sign-off** · human · not run" in text
