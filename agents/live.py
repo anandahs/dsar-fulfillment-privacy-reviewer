@@ -14,7 +14,7 @@ from .discoverer import ExtractionCache, OpenAIEntityLLM
 from tools import Tracer
 from golden_dataset import load_case
 from .packager import build_package, sign_off
-from .review import ReviewResult, run_review
+from .judge import ReviewResult, run_review
 from tools import CostMeter, OpenAIJson, cost_cap_usd, judge_model, redactor_model
 
 ROOT = Path(__file__).resolve().parent.parent
