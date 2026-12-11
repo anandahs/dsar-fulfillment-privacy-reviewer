@@ -1,6 +1,6 @@
 """Run Discoverer, Redactor and Judge on one golden case with the real servers and real OpenAI models.
 
-    uv run --env-file .env python scripts/review.py --case T01 [--no-judge] [--no-cache]
+    uv run --env-file .env python evals.py --case T01 [--no-judge] [--no-cache]
 
 Prints the findings (no raw values), whether the golden findings were found, and the model cost. Synthetic data only.
 """
@@ -9,14 +9,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-from agents import live  # noqa: E402
-from agents.findings_reader import read_findings  # noqa: E402
-from agents.golden import load_case  # noqa: E402
+from agents import live
+from agents.findings_reader import read_findings
+from golden_dataset import load_case
 
 
 def golden_misses(case_key: str, rows: list[dict]) -> list[str]:

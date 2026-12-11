@@ -12,7 +12,7 @@ from .discoverer import DiscoveryResult, run_discovery
 from .mcp_clients import open_review_servers, open_servers
 from .note_extractor import ExtractionCache, OpenAIEntityLLM
 from .tracing import Tracer
-from .golden import load_case
+from golden_dataset import load_case
 from .packager import build_package, sign_off
 from .review import ReviewResult, run_review
 from .review_llm import CostMeter, OpenAIJson, cost_cap_usd, judge_model, redactor_model

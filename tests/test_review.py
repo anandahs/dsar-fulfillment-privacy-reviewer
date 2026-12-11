@@ -13,7 +13,7 @@ from agents.findings_reader import read_findings
 from agents.note_extractor import ExtractionCache
 from agents.review_llm import CostCapExceeded
 from discoverer_helpers import CannedLLM, audit, case_id, cleanup_cases, entities_json, require_services, run_case, _rows
-from review import golden_misses
+from evals import golden_misses
 from review_helpers import FakeJson, judge_all, judge_by, redactor_by, redactor_choice
 
 
