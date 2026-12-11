@@ -1,4 +1,4 @@
-"""Runs one golden case through the real Discoverer. Shared by scripts/discover.py and app.py (one code path)."""
+"""Helpers for the graph and scripts: run the real Discoverer and review servers. One code path for app, tests and CLI."""
 from __future__ import annotations
 
 import os
@@ -82,6 +82,15 @@ async def run_review_case(case_id: str, use_cache: bool = True, use_judge: bool 
                                     redactor_model=redactor_model(), judge_llm=judge_llm, judge_model=judge_model(),
                                     use_judge=use_judge, cache=make_cache() if use_cache else None,
                                     meter=CostMeter(cost_cap_usd()))
+    except BaseExceptionGroup as group:
+        raise _first_error(group) from None
+
+
+async def with_review_servers(work):
+    """Run `work(store, privacy, policy)` against the docstore, privacy and policy servers (real error unwrapped)."""
+    try:
+        async with open_review_servers() as (store, privacy, policy):
+            return await work(store, privacy, policy)
     except BaseExceptionGroup as group:
         raise _first_error(group) from None
 

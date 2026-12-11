@@ -1,6 +1,6 @@
 """The steps shown in the "Workflow steps" expander: states and plain lines, from a run's results only."""
 import item_view
-from agents.steps import NOT_RUN, RAN, STOPPED, build_steps
+from graph import NOT_RUN, RAN, STOPPED, build_steps
 
 REVIEW = {"findings": 27, "dispositions": {"disclose": 23, "mask_and_disclose": 4}, "by_model": 0, "judged": 4,
           "judge_below_pass_mark": 0, "retries": 0, "judge_used": True, "cost_usd": 0.0055}

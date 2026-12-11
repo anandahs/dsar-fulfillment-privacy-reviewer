@@ -153,7 +153,7 @@ def test_audit_events_are_scoped_to_the_case_id():
 
 
 def test_the_app_and_the_cli_use_the_same_discoverer_entry_point():
-    assert "live.run_golden_case" in (ROOT / "app.py").read_text()
+    assert "live.run_golden_case" in (ROOT / "graph.py").read_text()
     assert "live.run_golden_case" in (ROOT / "scripts" / "discover.py").read_text()
     assert "run_discovery(" in (ROOT / "agents" / "live.py").read_text()
 

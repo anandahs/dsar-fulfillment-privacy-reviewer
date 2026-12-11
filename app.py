@@ -10,7 +10,7 @@ from agents.discoverer import CaseFailed
 from tools import read_findings
 from agents.packager import ReleaseBlocked, SignOffRefused, needs_attention
 from agents.redactor import ReviewFailed
-from agents.steps import NOT_RUN, RAN, build_steps
+from graph import NOT_RUN, RAN, build_graph, build_steps, initial_state
 from agents.judge import JUDGE_PASS_MARK
 from tools import CostCapExceeded, judge_model, redactor_model
 
@@ -20,18 +20,20 @@ TRY_THESE = {"T01": "T01 · own SSN typed into a note", "T03": "T03 · SAR note 
              "T08": "T08 · internal fraud flag on an account", "T10": "T10 · clean control"}
 
 
-def run_case(case_key: str, use_cache: bool, use_judge: bool) -> dict:
-    """Run one case with the real Discoverer, Redactor and (optionally) Judge, and collect what the page shows."""
+GRAPH = build_graph()
+
+
+def run_case(case_key: str, use_cache: bool, use_judge: bool, on_step=None) -> dict:
+    """Run the graph (intake, discover, redact, judge, package) and collect what the page shows."""
     case_id = live.new_case_id(case_key)
     run = {"case_key": case_key, "case_id": case_id, "status": "", "message": "", "view": item_view.build_view([]),
            "findings": [], "review": {}, "retrieval": [], "package": None}
     try:
-        result, items = asyncio.run(live.run_golden_case(case_id=case_id, case_key=case_key, use_cache=use_cache))
-        run.update(status=result.status, message=result.reason_code or "", view=item_view.build_view(items))
-        if result.status == "discovered":
-            review = asyncio.run(live.run_review_case(case_id, use_cache=use_cache, use_judge=use_judge))
-            run["review"], run["retrieval"] = review.summary(), review.retrieval_checks
-            run["findings"] = read_findings(case_id)
+        for update in GRAPH.stream(initial_state(case_key, case_id, use_cache, use_judge), stream_mode="updates"):
+            for node, changes in update.items():
+                run = apply_step(run, changes)
+                if on_step:
+                    on_step(node, changes["steps"][-1]["lines"])
     except CaseFailed as error:
         run.update(status="failed", message=f"{error.code} at {error.stage}")
     except (ReviewFailed, CostCapExceeded) as error:
@@ -39,6 +41,16 @@ def run_case(case_key: str, use_cache: bool, use_judge: bool) -> dict:
     except Exception as error:                      # show the type only: the text could contain secrets
         run.update(status="error", message=type(error).__name__)
     run["audit"] = read_audit_events(case_id)
+    return run
+
+
+def apply_step(run: dict, changes: dict) -> dict:
+    """Copy what one graph node returned into the run the page shows."""
+    for key in ("status", "message", "review", "retrieval", "findings"):
+        if key in changes:
+            run[key] = changes[key]
+    if "items" in changes:
+        run["view"] = item_view.build_view(changes["items"])
     return run
 
 
@@ -228,8 +240,11 @@ st.caption("Synthetic data only. Raw values are never shown here.")
 case_key = st.selectbox("Case", CASES, key="case")
 queued = st.session_state.pop("queued", False)
 if st.button("Run", type="primary", key="run") or queued:
-    with st.spinner("Running the Discoverer, Redactor and Judge"):
-        st.session_state["last_run"] = run_case(case_key, use_cache=not bypass_cache, use_judge=use_judge)
+    with st.status("Running the case", expanded=True) as progress:
+        st.session_state["last_run"] = run_case(
+            case_key, use_cache=not bypass_cache, use_judge=use_judge,
+            on_step=lambda node, lines: st.write(f"**{node}** · " + " · ".join(lines)))
+        progress.update(label="Run finished", state="complete")
 
 run = st.session_state.get("last_run")
 if run:

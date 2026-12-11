@@ -19,6 +19,15 @@ Init scripts in `db/init` run once on an empty volume. To rebuild from scratch: 
 
 | Path | Purpose |
 | --- | --- |
+| `app.py` | Streamlit UI: runs the graph with `graph.stream`, shows each step, human sign-off and release |
+| `graph.py` | The LangGraph flow: `State`, five numbered nodes (intake, discover, redact, judge, package), `build_graph()` |
+| `prompts.py` | Every model prompt and its version (text unchanged keeps the cache valid) |
+| `guardrails.py` | Intake checks: SQL mutation and injection detectors, `IntakeRequest` |
+| `checks.py` | Masking before model calls, and the "needs attention" rule |
+| `tools.py` | MCP clients, model client with cost cap, tracing, audit and findings readers |
+| `agents/` | `discoverer.py`, `redactor.py`, `judge.py` (review and retry loop), `packager.py`, `live.py` |
+| `item_view.py` | Candidate items turned into a plain structure for the UI |
+| `golden_dataset.py`, `evals.py` | Load a golden case; CLI that checks findings against it |
 | `db/init/` | Schema, triggers, and roles (run by Postgres on first start) |
 | `scripts/seed_data.py` | All synthetic records and planted traps, as pure deterministic code |
 | `scripts/seed.py` | Loads the data into Postgres, writes `data/notes/`, prints a digest |
@@ -211,10 +220,10 @@ and the OpenAI client is wrapped so model calls appear as child spans. The `case
 
 Controls, strongest first:
 
-1. **Allowlist.** Agent spans take and return only IDs and counts (`agents/tracing.py: SAFE_KEYS`). Any other key, or a
+1. **Allowlist.** Agent spans take and return only IDs and counts (`tools.py: SAFE_KEYS`). Any other key, or a
    value that is not a short safe scalar, is sent as `<omitted>`.
 2. **Pre-masked model input.** Notes reach the model, and so the LLM spans, with SSNs and cards already replaced.
-3. **Masking client.** The LangSmith client runs `agents.pii_mask.mask` as `hide_inputs` and `hide_outputs`, redacting
+3. **Masking client.** The LangSmith client runs `checks.mask` as `hide_inputs` and `hide_outputs`, redacting
    SSNs and Luhn-valid cards in everything it would send. If that client cannot be built, tracing stays off.
 
 What tracing does **not** protect: LLM spans keep the masked note text, so they can contain **names, account numbers,
@@ -235,7 +244,7 @@ items grouped by source record and that case's audit events. Run it locally with
 - **Same code path.** It calls `agents/live.py: run_golden_case`, which calls the same `run_discovery` as the tests and
   `scripts/discover.py`. It uses the real OpenAI model, so `OPENAI_API_KEY` must be set. T06 is rejected before any
   model call. Tracing stays off unless `LANGSMITH_TRACING=true`.
-- **Grouped view** (`agents/item_view.py`). A summary line (items per table, sensitive count, flagged records), then
+- **Grouped view** (`item_view.py`). A summary line (items per table, sensitive count, flagged records), then
   one expander each for Customer, Accounts, Support notes, Note files and Transactions (collapsed by default). Fields use
   plain names (`(other columns)`, `note text`). Note entities such as `aml_marker` are bullets under their note, by type
   only. `sensitivity:internal` is an orange label and `injection_suspected` a red one. Sensitive means `customers.ssn`,
@@ -250,13 +259,13 @@ items grouped by source record and that case's audit events. Run it locally with
 - **Try these.** The sidebar has one button per case (T01, T03, T05, T06, T08, T10) that picks the case and runs it at
   once, plus the "Judge on" and "Bypass cache for this run" controls and a caption with the models and the Judge pass mark.
 - **Workflow steps.** An expander lists the seven steps of the run (intake, discover, redact, judge, policy check, human
-  sign-off, release) as ran, stopped or not run, with counts and codes only (`agents/steps.py`).
+  sign-off, release) as ran, stopped or not run, with counts and codes only (`graph.py: build_steps`).
 
 ## Redactor and Judge
 
-`scripts/review.py --case T01 [--no-judge] [--no-cache]` runs the Discoverer, the Redactor and the Judge on a golden case
+`evals.py --case T01 [--no-judge] [--no-cache]` runs the Discoverer, the Redactor and the Judge on a golden case
 with the real servers and OpenAI models, prints the findings (no raw values) and checks them against `evals/golden.json`.
-Code: `agents/redactor.py`, `agents/judge.py`, `agents/review.py`, `agents/review_llm.py`.
+Code: `agents/redactor.py`, `agents/judge.py` (review and retry loop), `tools.py` (model client, cost cap).
 
 - **Redactor.** One finding per candidate item. Most decisions are plain rules: the baseline rules in the golden file
   (SSN R-PII-01, account number R-PII-02, everything else R-GEN-01), entity types (SSN, card, AML and fraud markers),
@@ -282,9 +291,9 @@ Code: `agents/redactor.py`, `agents/judge.py`, `agents/review.py`, `agents/revie
   A finding still below the pass mark after two retries stays `pending` and needs the reviewer's attention.
 - **Models and cost.** Redactor: `OPENAI_MODEL_EXTRACT` (default `gpt-4o-mini`). Judge: `OPENAI_MODEL_JUDGE` (default
   `gpt-5.4`, reasoning effort low). Cost is computed from the token counts the API returns, using the price table in
-  `agents/review_llm.py`. `REVIEW_COST_CAP_USD` (default 0.10) is a per-run cap: a call is refused before it is made if its
+  `tools.py`. `REVIEW_COST_CAP_USD` (default 0.10) is a per-run cap: a call is refused before it is made if its
   worst case would pass the cap. The price table is an estimate, not a bill.
-- **Retrieval visibility** (`agents/retrieval_check.py`). For note-level items the rules decided (entities in notes and the
+- **Retrieval visibility** (`agents/redactor.py`). For note-level items the rules decided (entities in notes and the
   notes themselves), the Redactor also runs `search_policy` with a fixed query built only from the entity type and the
   disposition ("mask a social security number"), never from note text. One `retrieval` audit event per distinct query holds
   the top 3 rules and whether each rule it chose is among them. The app shows these in an expander. A mismatch is
