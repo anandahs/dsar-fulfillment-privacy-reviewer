@@ -224,3 +224,4 @@ __marimo__/
 
 # Local project context (kept out of the repo)
 CLAUDE.md
+.backups/
