@@ -21,7 +21,7 @@ from langsmith import Client, traceable, tracing_context
 from langsmith.run_helpers import get_current_run_tree
 from langsmith.wrappers import wrap_openai
 
-from .pii_mask import mask
+from checks import mask
 
 logger = logging.getLogger("agents.tracing")
 

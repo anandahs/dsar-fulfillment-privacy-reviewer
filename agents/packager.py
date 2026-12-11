@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import json
 
+from checks import needs_attention
 from mcp_servers.docstore.leakcheck import find_leaks
 
 from .discoverer import Auditor
 from .judge import JUDGE_PASS_MARK  # noqa: F401  (the pass mark the attention rule refers to)
-from .redactor import GENERAL_RULE
 
 
 class SignOffRefused(Exception):
@@ -28,15 +28,6 @@ class ReleaseBlocked(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
-
-
-def is_plain_disclosure(row: dict) -> bool:
-    return row["disposition"] == "disclose" and row["rule_id"] == GENERAL_RULE
-
-
-def needs_attention(row: dict) -> bool:
-    """A finding the human must look at: still pending (below the pass mark, or never judged) and not a plain disclosure."""
-    return row["status"] == "pending" and not is_plain_disclosure(row)
 
 
 async def load_findings(store, case_id: str) -> list[dict]:

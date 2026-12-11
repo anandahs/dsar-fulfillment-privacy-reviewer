@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from checks import GENERAL_RULE
 from mcp_servers.privacy_tools.citations import load_rules
 from prompts import REDACTOR, REDACTOR_AFTER_JUDGE, REDACTOR_RETRY, REDACTOR_VERSION
 
@@ -23,7 +24,6 @@ from .note_extractor import ExtractionCache
 from .review_llm import CostMeter
 
 REDACTED = "[REDACTED]"
-GENERAL_RULE = "R-GEN-01"
 INJECTION_RULE = "R-SEC-01"
 MIN_RERANK_SCORE = 0.0
 THIRD_PARTY_RULE = "R-3P-01"          # the safe default for a name or reference we cannot settle

@@ -25,7 +25,7 @@ from mcp_servers.docstore.leakcheck import find_leaks
 
 from prompts import EXTRACTOR, EXTRACTOR_RETRY, EXTRACTOR_VERSION
 
-from .pii_mask import PLACEHOLDER_RE, MaskedNote, mask_for_llm
+from checks import PLACEHOLDER_RE, MaskedNote, mask_for_llm
 
 logger = logging.getLogger("agents.note_extractor")
 

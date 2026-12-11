@@ -14,7 +14,7 @@ from langsmith import Client
 
 import seed_data as d
 from agents.note_extractor import OpenAIEntityLLM
-from agents.pii_mask import mask
+from checks import mask
 from agents.tracing import OMITTED, SAFE_KEYS, Tracer
 from discoverer_helpers import (GOOD_ENTITIES, audit, candidates, cleanup_cases, entities_json, require_services,
                                 run_case)

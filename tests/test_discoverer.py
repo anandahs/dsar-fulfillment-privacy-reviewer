@@ -39,7 +39,7 @@ def expected_item_count(subject):
             n += 1 + (1 if t["memo"] else 0)                                                    # row (+memo)
     n += 2 * len([x for x in d.support_notes() if x["customer_id"] == subject])                 # body + row
     n += len([x for x in d.note_files() if x["customer_id"] == subject])                        # file body
-    from agents.pii_mask import mask_for_llm                                                    # entity items
+    from checks import mask_for_llm                                                    # entity items
     texts = {f"support_notes:{x['note_id']}": x["body"] for x in d.support_notes() if x["customer_id"] == subject}
     texts.update({f"data/notes:{x['note_id']}": x["body"] for x in d.note_files() if x["customer_id"] == subject})
     for ref, text in texts.items():

@@ -6,14 +6,14 @@ import openai
 import pytest
 from pydantic import ValidationError
 
-import agents.pii_mask as pii
+import checks as pii
 import seed_data as d
 import guardrails as g
 from guardrails import IntakeRequest
 from agents.mcp_clients import ToolCallError, parse_tool_error
 from agents.note_extractor import (ExtractionCache, ExtractionError, NoteEntities, OpenAIEntityLLM,
                                    extract_entities, validate_entities)
-from agents.pii_mask import MaskingError, mask, mask_for_llm
+from checks import MaskingError, mask, mask_for_llm
 from mcp_servers.docstore.leakcheck import find_leaks
 from discoverer_helpers import CannedLLM, entities_json
 

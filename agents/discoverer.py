@@ -22,7 +22,7 @@ import guardrails
 from guardrails import CASE_ID_RE, IntakeRejected, IntakeRequest
 from .mcp_clients import AuditWriteError, DocStore, DsarDb, ToolCallError
 from .note_extractor import Entity, EntityLLM, ExtractionCache, ExtractionError, extract_entities
-from .pii_mask import MaskingError
+from checks import MaskingError
 from .tracing import Tracer, agent_span, current_trace_id
 
 logger = logging.getLogger("agents.discoverer")

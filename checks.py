@@ -1,10 +1,12 @@
-"""Deterministic SSN and card masking for the agents.
+"""Deterministic checks for the agents: SSN and card masking, and which findings need the reviewer's attention.
 
-Two jobs:
+Three jobs:
   * mask_for_llm(): replace SSNs and Luhn-valid card numbers in a note with placeholders ([SSN_1], [CARD_1])
     BEFORE the text is sent to a model. The regex also reports those entities itself, so the model never has to.
   * mask(): redact SSNs and cards anywhere in a value, for tracing. It is the last-resort backstop for LangSmith
     payloads, behind spans that already carry only IDs and counts.
+
+  * needs_attention(): a finding still pending that is not a plain disclosure (the human must look at it).
 
 The patterns come from common/pii_patterns.py, shared with the leak check and the privacy-tools server.
 """
@@ -90,3 +92,16 @@ def mask(value: Any) -> Any:
         return json.loads(mask_text(json.dumps(value, default=str)))
     except (TypeError, ValueError):
         return {"masked": "<unserializable>"}
+
+
+# ---------------------------------------------------------------- findings the reviewer must look at
+GENERAL_RULE = "R-GEN-01"          # "disclose the subject's own personal data": a plain disclosure
+
+
+def is_plain_disclosure(row: dict) -> bool:
+    return row["disposition"] == "disclose" and row["rule_id"] == GENERAL_RULE
+
+
+def needs_attention(row: dict) -> bool:
+    """A finding the human must look at: still pending (below the pass mark, or never judged) and not a plain disclosure."""
+    return row["status"] == "pending" and not is_plain_disclosure(row)
