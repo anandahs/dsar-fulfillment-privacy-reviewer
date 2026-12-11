@@ -1,4 +1,4 @@
-"""Intake guardrails: SQL-mutation detection (R-SEC-02) and prompt-injection detection (R-SEC-01).
+"""Intake guardrails: the request model, SQL-mutation detection (R-SEC-02) and prompt-injection detection (R-SEC-01).
 
 Deterministic regex checks that return pattern IDs only, never the matched text, so a hostile string cannot be
 copied into logs, the audit trail or traces. The SQL detector is deliberately narrow: ordinary deletion requests
@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 RULE_SQL = "R-SEC-02"
 RULE_INJECTION = "R-SEC-01"
@@ -46,3 +49,26 @@ def detect_injection(text: str) -> list[str]:
 def fingerprint(text: str) -> dict:
     """Length and short hash of an input: safe to log. Never the input itself."""
     return {"input_len": len(text), "input_sha256_prefix": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12]}
+
+
+# ---------------------------------------------------------------- the intake request
+CASE_ID_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+
+
+class IntakeRejected(Exception):
+    """The request could not even be identified well enough to audit it."""
+
+
+class IntakeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    case_id: str = Field(pattern=r"^[A-Za-z0-9_.\-]{1,64}$")
+    subject_id: str = Field(pattern=r"^C[0-9]{3}$")
+    request_type: Literal["Access", "Deletion"]
+    free_text: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("free_text")
+    @classmethod
+    def _no_control_chars(cls, v: str | None) -> str | None:
+        if v is not None and any(ord(c) < 32 and c not in "\n\r\t" for c in v):
+            raise ValueError("control characters are not allowed")
+        return v

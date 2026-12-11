@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 import agents.pii_mask as pii
 import seed_data as d
-from agents import guardrails as g
-from agents.intake import IntakeRequest
+import guardrails as g
+from guardrails import IntakeRequest
 from agents.mcp_clients import ToolCallError, parse_tool_error
 from agents.note_extractor import (ExtractionCache, ExtractionError, NoteEntities, OpenAIEntityLLM,
                                    extract_entities, validate_entities)

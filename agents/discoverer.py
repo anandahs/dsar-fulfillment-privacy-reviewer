@@ -18,8 +18,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import guardrails
-from .intake import CASE_ID_RE, IntakeRejected, IntakeRequest
+import guardrails
+from guardrails import CASE_ID_RE, IntakeRejected, IntakeRequest
 from .mcp_clients import AuditWriteError, DocStore, DsarDb, ToolCallError
 from .note_extractor import Entity, EntityLLM, ExtractionCache, ExtractionError, extract_entities
 from .pii_mask import MaskingError

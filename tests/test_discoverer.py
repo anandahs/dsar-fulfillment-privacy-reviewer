@@ -5,7 +5,7 @@ import pytest
 
 import seed_data as d
 from agents.discoverer import CaseFailed, TruncatedResultError
-from agents.intake import IntakeRejected
+from guardrails import IntakeRejected
 from agents.mcp_clients import AuditWriteError, ToolCallError
 from agents.discoverer import Auditor, GuardForwardingDb
 from discoverer_helpers import (GOOD_ENTITIES, CannedLLM, RejectingDb, SpyDb, SpyStore, TruncatingDb, audit, audit_types,
