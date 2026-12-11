@@ -218,7 +218,7 @@ def test_a_judge_without_a_new_query_ends_the_retry_and_says_so():
 
 
 # ------------------------------------------------------------------ retrieval visibility for rule-decided note items
-from agents import retrieval_check                                    # noqa: E402
+from agents import redactor as retrieval_check                                    # noqa: E402
 from tools import ToolCallError                          # noqa: E402
 from agents.packager import needs_attention                           # noqa: E402
 

@@ -17,8 +17,7 @@ from .discoverer import Auditor
 from .judge import JUDGE_PASS_MARK, Verdict, judge_decisions
 from tools import ToolCallError
 from .discoverer import ExtractionCache
-from .redactor import Decision, ReviewFailed, Tools, decide_all, redecide, rule_text
-from .retrieval_check import check_retrieval
+from .redactor import Decision, ReviewFailed, Tools, check_retrieval, decide_all, redecide, rule_text
 from tools import CostMeter
 
 MAX_RETRIES = 2
