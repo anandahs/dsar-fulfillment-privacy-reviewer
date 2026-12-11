@@ -3,17 +3,40 @@ Multi-agent banking DSAR reviewer: discover, redact, judge, and package customer
 
 ## Setup
 
-Requires Docker, [uv](https://docs.astral.sh/uv/) and Python 3.11+.
+Requires Docker, [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.
+
+**1. Install uv** (once per computer)
+
+- macOS or Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`, or `brew install uv`
+- Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+- Check it works: `uv --version`
+
+**2. Set up the project**
 
 ```bash
-cp .env.example .env            # then edit the three passwords
+cp .env.example .env            # then edit the three passwords and add your OpenAI key
 docker compose up -d            # Postgres 16 on 127.0.0.1:5432 only
-uv sync
-uv run --env-file .env scripts/seed.py   # loads data, prints a content digest
-uv run --env-file .env pytest            # DB tests skip if Postgres is down
+uv sync                         # creates .venv and installs the exact versions in uv.lock
+uv run python scripts/download_models.py          # one time, about 150 MB, for policy search
+uv run --env-file .env scripts/seed.py            # loads data, prints a content digest
+uv run --env-file .env pytest                     # fast tests; DB tests skip if Postgres is down
+uv run --env-file .env streamlit run app.py --server.address 127.0.0.1
 ```
 
+Notes:
+- You do not activate the virtual environment. Put `uv run` in front of every command, and add `--env-file .env` when the command needs the passwords or keys.
+- `uv sync` can download a suitable Python 3.11+ by itself if you do not have one. `.venv` is not in git: each person runs `uv sync` once.
+- If uv says the `.venv` points to an interpreter that does not exist (for example after copying the folder to another computer), delete `.venv` and run `uv sync` again.
+- Full test suite, including the slow tests that start servers and models: `uv run --env-file .env pytest -m ""`
+- Rebuild the database from scratch: `docker compose down -v && docker compose up -d`, then run the seed script again.
+
 Init scripts in `db/init` run once on an empty volume. To rebuild from scratch: `docker compose down -v && docker compose up -d`.
+
+## Docs
+
+- [T01 case walkthrough](docs/T01_case_walkthrough.md): one request followed step by step, with every input and output. Read this first.
+- [Pipeline walkthrough](docs/pipeline_walkthrough.html): an animated tour of the pipeline. GitHub shows HTML as source, so download the file (Raw, then Save as) and open it in your browser.
+- [Where to work](docs/WHERE_TO_WORK.md): the lanes the squad can pick up.
 
 ## Layout
 
