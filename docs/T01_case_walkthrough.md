@@ -2,7 +2,6 @@ As of 2026-12-11, commit 1f344ef. Synthetic data only.
 
 # T01 under the microscope: one case, every input and output
 
-Dec 10, 2026 · @Ananda Harihara Shivamurthy
 
 ## The story in plain words
 
