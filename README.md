@@ -247,6 +247,10 @@ items grouped by source record and that case's audit events. Run it locally with
 - **Every click is a new case.** Case ids look like `T01-ui-<timestamp>`. Audit rows are immutable, so each run adds
   rows that stay. Errors are shown as a code or an exception type name, never the exception text.
 - Results live in `st.session_state`, so reruns of the page do not run the case again.
+- **Try these.** The sidebar has one button per case (T01, T03, T05, T06, T08, T10) that picks the case and runs it at
+  once, plus the "Judge on" and "Bypass cache for this run" controls and a caption with the models and the Judge pass mark.
+- **Workflow steps.** An expander lists the seven steps of the run (intake, discover, redact, judge, policy check, human
+  sign-off, release) as ran, stopped or not run, with counts and codes only (`agents/steps.py`).
 
 ## Redactor and Judge
 

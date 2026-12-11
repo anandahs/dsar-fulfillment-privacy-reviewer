@@ -38,7 +38,7 @@ def fake_model(monkeypatch):
 def run_app(case_key: str) -> AppTest:
     at = AppTest.from_file(APP, default_timeout=90).run()
     at.selectbox[0].select(case_key)
-    at.button[0].click()
+    at.button(key="run").click()
     return at.run()
 
 
@@ -52,7 +52,7 @@ def page_text(at: AppTest) -> str:
 
 
 def expanders(at: AppTest) -> dict:
-    return {e.label: e.proto.expanded for e in at.expander if not e.label.startswith(("Plain disclosures", "Policy search"))}
+    return {e.label: e.proto.expanded for e in at.expander if not e.label.startswith(("Plain disclosures", "Policy search", "Workflow steps"))}
 
 
 def test_page_offers_the_six_cases_and_shows_nothing_before_a_run():
@@ -110,7 +110,7 @@ def test_t10_note_files_get_their_own_expander():
 def test_t06_is_rejected_with_no_items_and_a_guard_event():
     at = run_app("T06")
     assert len(at.warning) == 1 and "INTAKE_SQL_MUTATION" in at.warning[0].value
-    assert len(at.expander) == 0 and "**0 items**" in page_text(at)
+    assert [e.label for e in at.expander] == ["Workflow steps (0 of 7 ran)"] and "**0 items**" in page_text(at)
     assert list(table(at)["event"]) == ["case_started", "guardrail_sql_rejected"]
 
 
@@ -119,7 +119,7 @@ def test_results_stay_in_session_state_across_reruns_and_each_run_gets_a_new_cas
     first = at.session_state["last_run"]["case_id"]
     at.run()                                                    # a rerun without a click must not run the case again
     assert at.session_state["last_run"]["case_id"] == first and len(at.expander) > 0
-    at.button[0].click().run()
+    at.button(key="run").click().run()
     assert at.session_state["last_run"]["case_id"] != first
 
 
@@ -165,11 +165,11 @@ def test_bypass_checkbox_is_off_by_default_and_turns_the_cache_off_for_that_run(
     at = AppTest.from_file(APP, default_timeout=90).run()
     bypass = at.checkbox(key="bypass_cache")
     assert bypass.label == "Bypass cache for this run" and bypass.value is False
-    at.button[0].click().run()
+    at.button(key="run").click().run()
     assert seen and set(seen) == {"cache used"}                      # default: the cache is in play
     seen.clear()
     at.checkbox(key="bypass_cache").check()
-    at.button[0].click().run()
+    at.button(key="run").click().run()
     assert seen == [] and at.session_state["last_run"]["status"] == "discovered"
 
 
@@ -281,3 +281,45 @@ def test_policy_search_expander_says_so_when_there_is_nothing_to_confirm():
     at = run_app("T10")                                        # only plain disclosures
     assert any(e.label == "Policy search for rule-decided note items (0)" for e in at.expander)
     assert "Nothing to confirm" in " ".join(c.value for c in at.caption)
+
+
+# ------------------------------------------------------------------ try-these buttons, sidebar controls, steps (step 8)
+TRY_KEYS = ["try_T01", "try_T03", "try_T05", "try_T06", "try_T08", "try_T10"]
+
+
+def test_the_sidebar_has_six_try_buttons_and_the_controls():
+    at = AppTest.from_file(APP).run()
+    assert [b.key for b in at.sidebar.button] == TRY_KEYS
+    assert [c.key for c in at.sidebar.checkbox] == ["judge_on", "bypass_cache"]
+    assert at.sidebar.checkbox(key="judge_on").value is True and at.sidebar.checkbox(key="bypass_cache").value is False
+
+
+def test_a_try_button_runs_that_case_straight_away():
+    at = AppTest.from_file(APP, default_timeout=90).run()
+    at.sidebar.button(key="try_T03").click().run()
+    assert at.session_state["last_run"]["case_key"] == "T03" and at.selectbox[0].value == "T03"
+    assert at.session_state["last_run"]["status"] == "discovered"
+
+
+def test_the_t06_try_button_shows_a_stopped_intake_step():
+    at = AppTest.from_file(APP, default_timeout=90).run()
+    at.sidebar.button(key="try_T06").click().run()
+    text = page_text(at)
+    assert ":material/cancel: **intake**" in text and "rejected: INTAKE_SQL_MUTATION" in " ".join(c.value for c in at.caption)
+
+
+def test_workflow_steps_expander_lists_what_ran():
+    at = run_app("T01")
+    assert any(e.label == "Workflow steps (5 of 7 ran)" for e in at.expander)
+    text = page_text(at)
+    assert ":material/check_circle: **judge** · LLM · ran" in text
+    assert ":material/radio_button_unchecked: **human sign-off** · human · not run" in text
+
+
+def test_judge_off_in_the_sidebar_skips_the_judge_step():
+    at = AppTest.from_file(APP, default_timeout=90).run()
+    at.sidebar.checkbox(key="judge_on").uncheck()
+    at.button(key="run").click().run()
+    assert ":material/radio_button_unchecked: **judge** · LLM · not run" in page_text(at)
+    assert "Judge off" in " ".join(c.value for c in at.caption)
+    assert at.session_state["last_run"]["review"]["judge_used"] is False

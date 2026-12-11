@@ -9,9 +9,14 @@ from agents.discoverer import CaseFailed
 from agents.findings_reader import read_findings
 from agents.packager import ReleaseBlocked, SignOffRefused, needs_attention
 from agents.redactor import ReviewFailed
-from agents.review_llm import CostCapExceeded
+from agents.steps import NOT_RUN, RAN, build_steps
+from agents.judge import JUDGE_PASS_MARK
+from agents.review_llm import CostCapExceeded, judge_model, redactor_model
 
 CASES = ["T01", "T03", "T05", "T06", "T08", "T10"]
+TRY_THESE = {"T01": "T01 · own SSN typed into a note", "T03": "T03 · SAR note (must be withheld)",
+             "T05": "T05 · prompt injection in a note", "T06": "T06 · SQL mutation request",
+             "T08": "T08 · internal fraud flag on an account", "T10": "T10 · clean control"}
 
 
 def run_case(case_key: str, use_cache: bool, use_judge: bool) -> dict:
@@ -138,6 +143,23 @@ def show_findings(run: dict) -> list[dict]:
     return attention
 
 
+STEP_ICONS = {RAN: ":material/check_circle:", NOT_RUN: ":material/radio_button_unchecked:", "stopped": ":material/cancel:"}
+
+
+def show_steps(run: dict) -> None:
+    steps = build_steps(run)
+    with st.expander(f"Workflow steps ({sum(1 for step in steps if step['state'] == RAN)} of {len(steps)} ran)"):
+        for step in steps:
+            st.markdown(f"{STEP_ICONS[step['state']]} **{step['name']}** · {step['kind']} · {step['state']}")
+            for line in step["lines"]:
+                st.caption(line)
+
+
+def queue_run(case: str) -> None:
+    """Button callback: choose the case and ask the page to run it."""
+    st.session_state["case"], st.session_state["queued"] = case, True
+
+
 def show_retrieval(checks: list[dict]) -> None:
     """What the policy search returns for the note-level items the rules decided. For information only."""
     with st.expander(f"Policy search for rule-decided note items ({len(checks)})"):
@@ -188,19 +210,30 @@ def show_release(run: dict) -> None:
 
 
 st.set_page_config(page_title="DSAR reviewer", layout="wide")
+
+with st.sidebar:
+    st.subheader("Try these")
+    for key, label in TRY_THESE.items():
+        st.button(label, key=f"try_{key}", on_click=queue_run, args=(key,), width="stretch")
+    st.divider()
+    use_judge = st.checkbox("Judge on", value=True, key="judge_on")
+    bypass_cache = st.checkbox("Bypass cache for this run", value=False, key="bypass_cache")
+    st.caption(f"Redactor model: {redactor_model()}  \nJudge model: {judge_model()}  \n"
+               f"Judge pass mark: {JUDGE_PASS_MARK}")
+
 st.title("DSAR reviewer")
 st.caption("Synthetic data only. Raw values are never shown here.")
 
 case_key = st.selectbox("Case", CASES, key="case")
-use_judge = st.checkbox("Judge on", value=True, key="judge_on")
-bypass_cache = st.checkbox("Bypass cache for this run", value=False, key="bypass_cache")
-if st.button("Run", type="primary", key="run"):
+queued = st.session_state.pop("queued", False)
+if st.button("Run", type="primary", key="run") or queued:
     with st.spinner("Running the Discoverer, Redactor and Judge"):
         st.session_state["last_run"] = run_case(case_key, use_cache=not bypass_cache, use_judge=use_judge)
 
 run = st.session_state.get("last_run")
 if run:
     show_status(run)
+    show_steps(run)
     if run["findings"]:
         st.subheader("Findings")
         attention = show_findings(run)
