@@ -1,11 +1,11 @@
-"""Tests for agents/item_view.py: grouping, plain names, sensitive and flag counts, no raw values."""
+"""Tests for item_view.py: grouping, plain names, sensitive and flag counts, no raw values."""
 import json
 from dataclasses import asdict
 
 import pytest
 
 import seed_data as d
-from agents.item_view import build_view
+from item_view import build_view
 from discoverer_helpers import candidates, cleanup_cases, require_services, run_case
 
 

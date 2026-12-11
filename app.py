@@ -3,7 +3,8 @@ import asyncio
 
 import streamlit as st
 
-from agents import item_view, live
+import item_view
+from agents import live
 from tools import read_audit_events
 from agents.discoverer import CaseFailed
 from tools import read_findings

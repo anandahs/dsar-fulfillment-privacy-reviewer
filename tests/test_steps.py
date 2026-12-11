@@ -1,5 +1,5 @@
 """The steps shown in the "Workflow steps" expander: states and plain lines, from a run's results only."""
-from agents import item_view
+import item_view
 from agents.steps import NOT_RUN, RAN, STOPPED, build_steps
 
 REVIEW = {"findings": 27, "dispositions": {"disclose": 23, "mask_and_disclose": 4}, "by_model": 0, "judged": 4,
