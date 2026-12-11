@@ -10,7 +10,7 @@ The note's own decision is derived by code from its entities' decisions.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -72,6 +72,9 @@ class Decision:
     decided_by: str = "rule"              # "rule" or "model"
     judge_view: str = ""                  # masked text the Judge may see; never a raw SSN, card or account number
     judge_skip: bool = False              # true for notes flagged injection_suspected: no model sees them
+    query: str = ""                       # the policy search query behind a model decision
+    item: dict | None = field(default=None, repr=False)        # kept so a retry can decide again (raw: never logged)
+    note_text: str = field(default="", repr=False)
 
 
 @dataclass
@@ -176,8 +179,9 @@ async def decide_entity(tools: Tools, item: dict, own_parts: set[str], own_hashe
     return await decide_with_model(tools, item, note_text)
 
 
-async def search_rules(tools: Tools, kind: str) -> list[dict]:
-    query = SEARCH_QUERIES[kind]
+async def search_rules(tools: Tools, kind: str, query: str | None = None) -> list[dict]:
+    """Search the policy. A rewritten query is checked for PII by the policy server (PII_IN_QUERY)."""
+    query = query or SEARCH_QUERIES[kind]
     results = (await tools.policy.search(query))["results"]
     await tools.auditor.event("retrieval", {"query": query, "rule_ids": [r["rule_id"] for r in results]},
                               actor="redactor")
@@ -194,22 +198,32 @@ def parse_choice(raw: str, allowed: set[str]) -> ModelChoice:
     return choice
 
 
-async def decide_with_model(tools: Tools, item: dict, note_text: str) -> Decision:
+async def decide_with_model(tools: Tools, item: dict, note_text: str, query: str | None = None,
+                            retry_note: str = "") -> Decision:
     kind = entity_of(item)
-    candidates = await search_rules(tools, kind)
+    candidates = await search_rules(tools, kind, query)
     if not candidates:
         return make_decision(item, "mask_and_disclose", THIRD_PARTY_RULE, REDACTED, judge_skip=True)
     allowed = {r["rule_id"] for r in candidates}
     rules = "\n".join(f"{r['rule_id']}: {r['text']}" for r in candidates)
     note = await masked_text_of(tools, note_text)
     user = (f"Entity type: {kind}\nEntity text: {item['raw_value']}\n<note>\n{note}\n</note>\n"
-            f"Candidate rules:\n{rules}")
+            f"Candidate rules:\n{rules}{retry_note}")
     choice = ask_model(tools, user, allowed)
     if not (await tools.privacy.verify_citation(choice.rule_id))["valid"]:
         raise ReviewFailed("citation_not_verified")
     masked = REDACTED if choice.disposition == "mask_and_disclose" else None
-    return make_decision(item, choice.disposition, choice.rule_id, masked, decided_by="model",
-                         judge_view=masked or item["raw_value"])
+    decision = make_decision(item, choice.disposition, choice.rule_id, masked, decided_by="model",
+                             judge_view=masked or item["raw_value"], query=query or SEARCH_QUERIES[kind])
+    decision.item, decision.note_text = item, note_text       # kept so a Judge retry can decide again
+    return decision
+
+
+async def redecide(tools: Tools, old: Decision, new_query: str, reason_code: str) -> Decision:
+    """A retry: search again with the Judge's rewritten query and let the model choose again."""
+    note = (f"\nA reviewer judged your previous choice ({old.disposition} under {old.rule_id}) wrong. "
+            f"Reason code: {reason_code}. Choose again from the candidate rules.")
+    return await decide_with_model(tools, old.item, old.note_text, new_query, note)
 
 
 def ask_model(tools: Tools, user: str, allowed: set[str]) -> ModelChoice:
@@ -273,7 +287,10 @@ def withhold_row_of_withheld_notes(items: list[dict], decisions: list[Decision])
 
 
 # ---------------------------------------------------------------- whole case
-async def decide_all(tools: Tools, items: list[dict]) -> list[Decision]:
+async def decide_all(tools: Tools, items: list[dict], overrides: dict[str, Decision] | None = None) -> list[Decision]:
+    """Decide every item. `overrides` holds model decisions already made (item_id -> Decision), so a retry rebuilds
+    the notes from the new entity decision without asking the model about the other entities again."""
+    overrides = overrides or {}
     own_parts, own_hashes = own_name_parts(items), await own_account_hashes(tools, items)
     bodies = {i["source_ref"]: i for i in items if is_body(i)}
     flagged = {ref for ref, b in bodies.items() if "injection_suspected" in b["meta"].get("flags", [])}
@@ -284,7 +301,8 @@ async def decide_all(tools: Tools, items: list[dict]) -> list[Decision]:
             continue
         if entity_of(item):
             ref = item["source_ref"]
-            d = await decide_entity(tools, item, own_parts, own_hashes, ref in flagged, bodies[ref]["raw_value"])
+            d = overrides.get(item["item_id"]) or await decide_entity(tools, item, own_parts, own_hashes,
+                                                                      ref in flagged, bodies[ref]["raw_value"])
             by_note.setdefault(ref, []).append(d)
         else:
             d = await decide_field(tools, item)

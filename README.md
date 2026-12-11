@@ -266,8 +266,16 @@ Code: `agents/redactor.py`, `agents/judge.py`, `agents/review.py`, `agents/revie
   name is sent as written when the model is asked about it or when the Judge reviews a note. Synthetic data only.
 - **Judge.** One call per case scores every non-trivial finding from 0 to 1 against the rule it cites (plain
   `disclose` under R-GEN-01 is not judged). **Pass mark: `JUDGE_PASS_MARK = 0.8`** in `agents/judge.py`. A finding at or above
-  it is saved as `passed`; below it stays `pending` with its score recorded. There is no retry yet. Judge on or off:
+  it is saved as `passed`; below it stays `pending` with its score recorded. Judge on or off:
   `run_review_case(..., use_judge=False)` or `--no-judge`.
+- **Judge retry (max 2).** For a finding the *model* decided and the Judge scored below the pass mark, the Judge also returns
+  a reason code (`wrong_rule`, `wrong_disposition`, `rule_not_relevant`, `unclear`) and a rewritten search query (generic, no
+  note text, under 200 characters). The Redactor searches the policy again with it (the policy server rejects a query with
+  PII, `PII_IN_QUERY`, and then the retry stops and that query is not logged) and chooses again; the Judge scores again.
+  Each retry is a `judge_retry` audit event with the old and new query, reason code, old and new rule and score, and
+  outcome (`retried`, `no_new_query`, `pii_in_query`). Findings decided by plain rules are not retried: asking again gives the
+  same answer. If a rewritten query finds no relevant rule, the entity is redacted under R-3P-01 and not judged again.
+  A finding still below the pass mark after two retries stays `pending` and needs the reviewer's attention.
 - **Models and cost.** Redactor: `OPENAI_MODEL_EXTRACT` (default `gpt-4o-mini`). Judge: `OPENAI_MODEL_JUDGE` (default
   `gpt-5.4`, reasoning effort low). Cost is computed from the token counts the API returns, using the price table in
   `agents/review_llm.py`. `REVIEW_COST_CAP_USD` (default 0.10) is a per-run cap: a call is refused before it is made if its

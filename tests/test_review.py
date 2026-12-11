@@ -14,7 +14,7 @@ from agents.note_extractor import ExtractionCache
 from agents.review_llm import CostCapExceeded
 from discoverer_helpers import CannedLLM, audit, case_id, cleanup_cases, entities_json, require_services, run_case, _rows
 from review import golden_misses
-from review_helpers import FakeJson, judge_all, redactor_choice
+from review_helpers import FakeJson, judge_all, judge_by, redactor_by, redactor_choice
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -146,3 +146,72 @@ def test_findings_reader_never_returns_the_original_ssn():
     assert "987-65-4321" not in text and "987654321" not in text
     raw = _rows("SELECT masked_value, rule_text FROM dsar_findings WHERE case_id = %s", (cid,))
     assert "987-65-4321" not in json.dumps(raw)
+
+
+# ------------------------------------------------------------------ Judge retry (max 2)
+def events_of(cid, kind):
+    return [detail for event, detail in audit(cid) if event == kind]
+
+
+def wrong_then_right():
+    """The model withholds a bystander's name until the Judge's feedback arrives, then redacts it."""
+    return redactor_by(lambda user: ("mask_and_disclose", "R-3P-01") if "reviewer judged" in user
+                       else ("withhold_exempt", "R-3P-01"))
+
+
+def judge_wants_redaction(text):
+    if "disposition withhold_exempt" in text:
+        return 0.2, "wrong_disposition", "redact the name of a bystander in a customer note"
+    return 0.95, "ok", ""
+
+
+def test_retry_fixes_a_wrong_model_decision_and_logs_old_and_new_query():
+    llm = wrong_then_right()
+    cid, result = review("t04-retry", "C004", redactor_llm=llm, judge_llm=judge_by(judge_wants_redaction), use_judge=True)
+    name, = by_item(result, "data/notes:L-0006", "body", "person_name")
+    assert (name.disposition, name.masked_value) == ("mask_and_disclose", "[REDACTED]")
+    row, = [r for r in read_findings(cid) if r["entity"] == "person_name"]
+    assert (row["status"], row["judge score"]) == ("passed", 0.95)
+    assert _rows("SELECT retries FROM dsar_findings WHERE case_id = %s AND item_id LIKE %s", (cid, "%body|1"))[0][0] == 1
+    retry, = events_of(cid, "judge_retry")
+    assert retry["outcome"] == "retried" and retry["reason_code"] == "wrong_disposition" and retry["attempt"] == 1
+    assert retry["old_query"] != retry["new_query"] == "redact the name of a bystander in a customer note"
+    assert (retry["old_score"], retry["new_score"]) == (0.2, 0.95)
+    assert len(events_of(cid, "retrieval")) == 2                       # the first search and the retry's
+
+
+def test_retries_stop_after_two_and_the_finding_stays_pending():
+    queries = iter(f"redact the name of a bystander mentioned in a customer note, wording {n}" for n in range(10))
+    judge_llm = judge_by(lambda text: (0.1, "wrong_rule", next(queries)) if "person_name" in text else (0.95, "ok", ""))
+    llm = redactor_choice("withhold_exempt", "R-3P-01")
+    cid, result = review("t04-max2", "C004", redactor_llm=llm, judge_llm=judge_llm, use_judge=True)
+    assert [e["attempt"] for e in events_of(cid, "judge_retry")] == [1, 2]
+    assert len(judge_llm.prompts) == 3                                  # the first judging and two re-judgings
+    row, = [r for r in read_findings(cid) if r["entity"] == "person_name"]
+    assert row["status"] == "pending" and row["retries"] == 2
+
+
+def test_a_rewritten_query_with_pii_is_refused_by_the_policy_check_and_not_logged():
+    judge_llm = judge_by(lambda text: (0.1, "wrong_rule", "customer with ssn 987-65-4321") if "person_name" in text
+                         else (0.95, "ok", ""))
+    cid, result = review("t04-piiq", "C004", redactor_llm=redactor_choice("withhold_exempt", "R-3P-01"),
+                         judge_llm=judge_llm, use_judge=True)
+    retry, = events_of(cid, "judge_retry")
+    assert retry["outcome"] == "pii_in_query" and "new_query" not in retry
+    assert "987-65-4321" not in json.dumps(audit(cid), default=str)
+    assert [r["retries"] for r in read_findings(cid) if r["entity"] == "person_name"] == [0]
+
+
+def test_a_low_score_on_a_rule_decision_is_not_retried():
+    llm = redactor_choice("disclose", "R-GEN-01")
+    cid, result = review("t01-norule-retry", "C001", redactor_llm=llm,
+                         judge_llm=judge_by(lambda text: (0.1, "wrong_rule", "something else")), use_judge=True)
+    assert events_of(cid, "judge_retry") == [] and llm.prompts == []
+    assert {r["status"] for r in read_findings(cid) if r["judge score"] is not None} == {"pending"}
+
+
+def test_a_judge_without_a_new_query_ends_the_retry_and_says_so():
+    judge_llm = judge_by(lambda text: (0.1, "unclear", "") if "person_name" in text else (0.95, "ok", ""))
+    cid, _ = review("t04-noquery", "C004", redactor_llm=redactor_choice("withhold_exempt", "R-3P-01"),
+                    judge_llm=judge_llm, use_judge=True)
+    assert [e["outcome"] for e in events_of(cid, "judge_retry")] == ["no_new_query"]

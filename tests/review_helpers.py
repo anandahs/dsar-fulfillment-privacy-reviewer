@@ -16,11 +16,30 @@ class FakeJson:
         return Reply(self.answer(system, user), 100, 50)
 
 
-def judge_all(score):
+def finding_ids(user):
+    return list(dict.fromkeys(re.findall(r"^F\d+", user, re.M)))
+
+
+def judge_by(decide):
+    """A Judge that calls decide(finding_text) -> (score, reason_code, better_query) for each finding."""
     def answer(system, user):
-        return json.dumps({"scores": [{"id": i, "score": score} for i in dict.fromkeys(re.findall(r"^F\d+", user, re.M))]})
+        blocks = {block.split(" |", 1)[0]: block for block in user.split("\n\n")}
+        out = []
+        for fid in finding_ids(user):
+            score, reason, query = decide(blocks[fid])
+            out.append({"id": fid, "score": score, "reason_code": reason, "better_query": query})
+        return json.dumps({"scores": out})
     return FakeJson(answer)
+
+
+def judge_all(score):
+    return judge_by(lambda text: (score, "ok" if score >= 0.8 else "unclear", ""))
 
 
 def redactor_choice(disposition, rule_id):
     return FakeJson(lambda system, user: json.dumps({"disposition": disposition, "rule_id": rule_id}))
+
+
+def redactor_by(decide):
+    """A Redactor model that calls decide(prompt) -> (disposition, rule_id)."""
+    return FakeJson(lambda system, user: json.dumps(dict(zip(("disposition", "rule_id"), decide(user)))))
