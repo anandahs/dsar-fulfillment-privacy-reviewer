@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 import seed_data as d
 from agents import audit_reader, live
 from discoverer_helpers import GOOD_ENTITIES, CannedLLM, cleanup_cases, entities_json, require_services
+from review_helpers import judge_all, redactor_choice
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +31,8 @@ def services():
 def fake_model(monkeypatch):
     monkeypatch.setattr(live, "make_llm", lambda tracer: CannedLLM())
     monkeypatch.setattr(live, "make_cache", lambda: None)          # never write fake results to the real cache
+    monkeypatch.setattr(live, "make_review_llms", lambda use_judge: (
+        redactor_choice("mask_and_disclose", "R-3P-01"), judge_all(1.0) if use_judge else None))
 
 
 def run_app(case_key: str) -> AppTest:
@@ -40,8 +43,8 @@ def run_app(case_key: str) -> AppTest:
 
 
 def table(at: AppTest):
-    """The audit events table (the only dataframe on the page)."""
-    return at.dataframe[0].value
+    """The audit events table (the last dataframe on the page)."""
+    return at.dataframe[-1].value
 
 
 def page_text(at: AppTest) -> str:
@@ -49,7 +52,7 @@ def page_text(at: AppTest) -> str:
 
 
 def expanders(at: AppTest) -> dict:
-    return {e.label: e.proto.expanded for e in at.expander}
+    return {e.label: e.proto.expanded for e in at.expander if not e.label.startswith("Plain disclosures")}
 
 
 def test_page_offers_the_six_cases_and_shows_nothing_before_a_run():
@@ -68,7 +71,7 @@ def test_t01_run_shows_a_summary_groups_and_audit_events_without_the_raw_ssn():
     assert "- ssn :violet-badge[sensitive]" in text                      # the SSN entity under its note, no value
     assert list(expanders(at)) == ["Customer (1)", "Accounts (1)", "Support notes (1)", "Transactions (10)"]
     events = table(at)
-    assert events["event"].iloc[0] == "case_started" and events["event"].iloc[-1] == "candidates_saved"
+    assert events["event"].iloc[0] == "case_started" and events["event"].iloc[-1] == "redaction"
     page = text + json.dumps(events.to_dict("records"))
     assert not any(s in page for s in SEED_SSNS + [s.replace("-", "") for s in SEED_SSNS])
 
@@ -160,11 +163,12 @@ def test_bypass_checkbox_is_off_by_default_and_turns_the_cache_off_for_that_run(
     real = live.make_cache
     monkeypatch.setattr(live, "make_cache", lambda: seen.append("cache used") or real())
     at = AppTest.from_file(APP, default_timeout=90).run()
-    assert at.checkbox[0].label == "Bypass cache for this run" and at.checkbox[0].value is False
+    bypass = at.checkbox(key="bypass_cache")
+    assert bypass.label == "Bypass cache for this run" and bypass.value is False
     at.button[0].click().run()
-    assert seen == ["cache used"]                                    # default: the cache is in play
+    assert seen and set(seen) == {"cache used"}                      # default: the cache is in play
     seen.clear()
-    at.checkbox[0].check()
+    at.checkbox(key="bypass_cache").check()
     at.button[0].click().run()
     assert seen == [] and at.session_state["last_run"]["status"] == "discovered"
 
@@ -191,3 +195,75 @@ def test_no_cache_calls_the_model_again_and_writes_nothing(tmp_path, monkeypatch
 
 def test_cli_has_a_no_cache_option():
     assert "--no-cache" in (ROOT / "scripts" / "discover.py").read_text()
+
+
+# ------------------------------------------------------------------ findings, sign-off and release (step 7)
+def sign(at, decision, reviewer="Rita Reviewer", acknowledge=True):
+    at.text_input(key="reviewer").set_value(reviewer).run()
+    if acknowledge and "ack" in [c.key for c in at.checkbox]:
+        at.checkbox(key="ack").check().run()
+    at.button(key=decision).click().run()
+    return at
+
+
+def release(at):
+    at.button(key="release").click().run()
+    return at
+
+
+def test_findings_table_has_the_columns_and_the_judge_summary():
+    at = run_app("T01")
+    findings = at.dataframe[0].value
+    assert list(findings.columns) == ["item", "disposition", "rule", "judge score", "decided by", "status",
+                                      "needs attention"]
+    assert {"mask_and_disclose"} == set(findings["disposition"]) and set(findings["decided by"]) == {"rule"}
+    assert "Judge on" in page_text(at) and "findings" in page_text(at)
+
+
+def test_judge_off_leaves_findings_needing_attention_and_approve_waits_for_the_tick():
+    at = AppTest.from_file(APP, default_timeout=90).run()
+    at.selectbox[0].select("T01")
+    at.checkbox(key="judge_on").uncheck()
+    at.button(key="run").click().run()
+    at.text_input(key="reviewer").set_value("Rita").run()
+    assert at.button(key="approve").disabled                       # findings need attention and are not acknowledged
+    at.checkbox(key="ack").check().run()
+    assert not at.button(key="approve").disabled
+
+
+def test_release_is_blocked_before_any_sign_off_and_no_package_is_shown():
+    at = release(run_app("T01"))
+    assert any("no_human_signoff" in e.value for e in at.error)
+    assert at.session_state["last_run"]["package"] is None
+    assert "package_released" not in set(table(at)["event"])
+
+
+def test_approve_records_a_signoff_and_releases_a_package_without_raw_ssn():
+    at = sign(run_app("T01"), "approve")
+    events = table(at)
+    assert "human_signoff" in set(events["event"])
+    at = release(at)
+    package = at.session_state["last_run"]["package"]["text"]
+    assert "XXX-XX-4321" in package and not any(s in package for s in SEED_SSNS)
+    assert "package_released" in set(table(at)["event"])
+
+
+def test_package_leaves_out_withheld_items_without_mentioning_them():
+    at = release(sign(run_app("T03"), "approve"))
+    package = at.session_state["last_run"]["package"]["text"]
+    assert d.T03_SAR_TEXT not in package and d.T03_SAR_REF not in package and "SAR" not in package
+    assert "withheld" not in package.lower() and "support_notes:N-0003" not in package
+
+
+def test_reject_blocks_the_release():
+    at = release(sign(run_app("T01"), "reject"))
+    assert any("rejected_by_reviewer" in e.value for e in at.error)
+    assert at.session_state["last_run"]["package"] is None
+
+
+def test_a_case_can_only_be_signed_off_once():
+    at = sign(run_app("T10"), "approve")
+    from agents import live as live_module
+    import asyncio
+    with pytest.raises(Exception):
+        asyncio.run(live_module.run_signoff(at.session_state["last_run"]["case_id"], "rejected", "Other", True))

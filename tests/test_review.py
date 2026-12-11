@@ -11,9 +11,10 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")                 # the policy models
 from agents import judge, live, redactor
 from agents.findings_reader import read_findings
 from agents.note_extractor import ExtractionCache
-from agents.review_llm import CostCapExceeded, Reply
+from agents.review_llm import CostCapExceeded
 from discoverer_helpers import CannedLLM, audit, case_id, cleanup_cases, entities_json, require_services, run_case, _rows
 from review import golden_misses
+from review_helpers import FakeJson, judge_all, redactor_choice
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -21,27 +22,6 @@ def services():
     require_services()
     yield
     cleanup_cases()
-
-
-class FakeJson:
-    """Stands in for OpenAIJson. `answer(system, user)` returns the raw JSON text. Every prompt is recorded."""
-
-    def __init__(self, answer):
-        self.answer, self.prompts = answer, []
-
-    def ask(self, system, user, schema_name, schema):
-        self.prompts.append(user)
-        return Reply(self.answer(system, user), 100, 50)
-
-
-def judge_all(score):
-    def answer(system, user):
-        return json.dumps({"scores": [{"id": i, "score": score} for i in dict.fromkeys(re.findall(r"^F\d+", user, re.M))]})
-    return FakeJson(answer)
-
-
-def redactor_choice(disposition, rule_id):
-    return FakeJson(lambda system, user: json.dumps({"disposition": disposition, "rule_id": rule_id}))
 
 
 def review(label, subject, redactor_llm=None, judge_llm=None, use_judge=False, use_cache=False, script=None):

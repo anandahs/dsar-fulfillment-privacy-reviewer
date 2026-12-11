@@ -1,4 +1,4 @@
-"""Streamlit UI for the Discoverer: pick a case, run it, see the candidate items and the audit events."""
+"""Streamlit UI: run a case (Discoverer, Redactor, Judge), review the findings, sign off, release the package."""
 import asyncio
 
 import streamlit as st
@@ -6,23 +6,58 @@ import streamlit as st
 from agents import item_view, live
 from agents.audit_reader import read_audit_events
 from agents.discoverer import CaseFailed
+from agents.findings_reader import read_findings
+from agents.packager import ReleaseBlocked, SignOffRefused, needs_attention
+from agents.redactor import ReviewFailed
+from agents.review_llm import CostCapExceeded
 
 CASES = ["T01", "T03", "T05", "T06", "T08", "T10"]
 
 
-def run_case(case_key: str, use_cache: bool) -> dict:
-    """Run one case with the real Discoverer and collect what the page shows."""
+def run_case(case_key: str, use_cache: bool, use_judge: bool) -> dict:
+    """Run one case with the real Discoverer, Redactor and (optionally) Judge, and collect what the page shows."""
     case_id = live.new_case_id(case_key)
-    run = {"case_key": case_key, "case_id": case_id, "status": "", "message": "", "view": item_view.build_view([])}
+    run = {"case_key": case_key, "case_id": case_id, "status": "", "message": "", "view": item_view.build_view([]),
+           "findings": [], "review": {}, "package": None}
     try:
         result, items = asyncio.run(live.run_golden_case(case_id=case_id, case_key=case_key, use_cache=use_cache))
         run.update(status=result.status, message=result.reason_code or "", view=item_view.build_view(items))
+        if result.status == "discovered":
+            run["review"] = asyncio.run(live.run_review_case(case_id, use_cache=use_cache, use_judge=use_judge)).summary()
+            run["findings"] = read_findings(case_id)
     except CaseFailed as error:
         run.update(status="failed", message=f"{error.code} at {error.stage}")
+    except (ReviewFailed, CostCapExceeded) as error:
+        run.update(status="failed", message=f"{getattr(error, 'code', 'cost_cap_exceeded')} at review")
     except Exception as error:                      # show the type only: the text could contain secrets
         run.update(status="error", message=type(error).__name__)
     run["audit"] = read_audit_events(case_id)
     return run
+
+
+def sign_off(run: dict, decision: str, reviewer: str, acknowledged: bool) -> None:
+    """Record the human decision, then reload the findings and the audit events."""
+    run["signoff_error"] = ""
+    try:
+        asyncio.run(live.run_signoff(run["case_id"], decision, reviewer, acknowledged))
+        run["signoff"] = decision
+    except SignOffRefused as error:
+        run["signoff_error"] = f"Sign-off refused: {error.code}"
+    except Exception as error:
+        run["signoff_error"] = f"Sign-off failed: {getattr(error, 'code', type(error).__name__)}"
+    run["findings"] = read_findings(run["case_id"])
+    run["audit"] = read_audit_events(run["case_id"])
+
+
+def release(run: dict) -> None:
+    run["package"], run["release_error"] = None, ""
+    try:
+        run["package"] = asyncio.run(live.run_release(run["case_id"]))
+    except ReleaseBlocked as error:
+        run["release_error"] = error.code
+    except Exception as error:
+        run["release_error"] = type(error).__name__
+    run["audit"] = read_audit_events(run["case_id"])
 
 
 def show_status(run: dict) -> None:
@@ -70,19 +105,91 @@ def show_items(view: item_view.View) -> None:
                     show_record(record)
 
 
+COLUMNS = ["item", "disposition", "rule", "judge score", "decided by", "status", "needs attention"]
+
+
+def finding_rows(findings: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Split into the rows to look at (attention first) and the plain disclosures."""
+    shown, plain = [], []
+    for f in findings:
+        row = {**f, "needs attention": "yes" if needs_attention({"status": f["status"], "disposition": f["disposition"],
+                                                                 "rule_id": f["rule"]}) else ""}
+        plain_disclosure = f["disposition"] == "disclose" and f["rule"] == "R-GEN-01"
+        (plain if plain_disclosure else shown).append(row)
+    shown.sort(key=lambda row: row["needs attention"] == "")
+    return shown, plain
+
+
+def show_findings(run: dict) -> list[dict]:
+    """The findings table. Returns the rows that need the reviewer's attention."""
+    shown, plain = finding_rows(run["findings"])
+    attention = [row for row in shown if row["needs attention"]]
+    info = run["review"]
+    st.markdown(f"**{info['findings']} findings** · judged {info['judged']} · below pass mark "
+                f"{info['judge_below_pass_mark']} · decided by model {info['by_model']} · "
+                f"Judge {'on' if info['judge_used'] else 'off'} · model cost ${info['cost_usd']:.4f}")
+    if attention:
+        st.warning(f"{len(attention)} finding(s) need your attention (listed first). They do not release anything by "
+                   "themselves, but you must tick the box below before you can approve.", title="Check these first")
+    st.dataframe([{c: row[c] for c in COLUMNS} for row in shown], width="stretch", alt="Findings that need a look")
+    with st.expander(f"Plain disclosures ({len(plain)})"):
+        st.dataframe([{c: row[c] for c in COLUMNS} for row in plain], width="stretch", alt="Plain disclosures")
+    return attention
+
+
+def show_signoff(run: dict, attention: list[dict]) -> None:
+    st.subheader("Human sign-off")
+    done = run.get("signoff") or any(row["status"] in ("approved", "rejected") for row in run["findings"])
+    if done:
+        st.info(f"Decision recorded: {run.get('signoff') or run['findings'][0]['status']}", icon=":material/gavel:")
+        return
+    if run.get("signoff_error"):
+        st.error(run["signoff_error"])
+    reviewer = st.text_input("Reviewer name", key="reviewer")
+    acknowledged = st.checkbox(f"I have looked at the {len(attention)} finding(s) that need attention",
+                               key="ack") if attention else False
+    ready = bool(reviewer.strip()) and (acknowledged or not attention)
+    approve, reject, _ = st.columns([1, 1, 4])
+    if approve.button("Approve", type="primary", key="approve", disabled=not ready):
+        sign_off(run, "approved", reviewer.strip(), acknowledged)
+        st.rerun()
+    if reject.button("Reject", key="reject", disabled=not reviewer.strip()):
+        sign_off(run, "rejected", reviewer.strip(), False)
+        st.rerun()
+
+
+def show_release(run: dict) -> None:
+    st.subheader("Release")
+    if st.button("Prepare disclosure package", key="release"):
+        release(run)
+    if run.get("release_error"):
+        st.error(f"Release blocked: {run['release_error']}", icon=":material/block:")
+    if run.get("package"):
+        package = run["package"]
+        st.success(f"Released: {package['items']} items in the package.")
+        st.download_button("Download package", package["text"], file_name=f"{run['case_id']}.md", key="download")
+        with st.expander("Package preview", expanded=True):
+            st.markdown(package["text"])
+
+
 st.set_page_config(page_title="DSAR reviewer", layout="wide")
 st.title("DSAR reviewer")
 st.caption("Synthetic data only. Raw values are never shown here.")
 
 case_key = st.selectbox("Case", CASES, key="case")
+use_judge = st.checkbox("Judge on", value=True, key="judge_on")
 bypass_cache = st.checkbox("Bypass cache for this run", value=False, key="bypass_cache")
 if st.button("Run", type="primary", key="run"):
-    with st.spinner("Running the Discoverer"):
-        st.session_state["last_run"] = run_case(case_key, use_cache=not bypass_cache)
+    with st.spinner("Running the Discoverer, Redactor and Judge"):
+        st.session_state["last_run"] = run_case(case_key, use_cache=not bypass_cache, use_judge=use_judge)
 
 run = st.session_state.get("last_run")
 if run:
     show_status(run)
+    if run["findings"]:
+        st.subheader("Findings")
+        show_signoff(run, show_findings(run))
+        show_release(run)
     st.subheader("Candidate items")
     show_items(run["view"])
     st.subheader("Audit events")

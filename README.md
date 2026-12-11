@@ -276,6 +276,27 @@ Code: `agents/redactor.py`, `agents/judge.py`, `agents/review.py`, `agents/revie
   input. "Bypass cache" skips the read and the write. Tracing is not wired into these two calls.
 - **Audit.** `retrieval` (the fixed query and the returned rule ids) and `redaction` (counts, cost) events. No values.
 
+## Sign-off and release (Packager)
+
+In `app.py`, Run now does Discoverer, Redactor and Judge ("Judge on" checkbox). The page shows a findings table (item,
+disposition, rule, judge score, decided by rule/model, status, needs attention), a "Human sign-off" block and a Release block.
+Code: `agents/packager.py`; docstore tools `get_findings`, `record_signoff`, `get_signoff`.
+
+- **What needs attention.** A finding that is still `pending` (Judge score below `JUDGE_PASS_MARK`, or the Judge was off, or
+  the note was flagged and never judged) and is not a plain `disclose` under R-GEN-01. They are listed first with a warning.
+  They do **not** block release by themselves, but Approve stays disabled until the reviewer ticks "I have looked at the N
+  finding(s)". The Packager enforces the same rule, and the number acknowledged is written into the sign-off event.
+  Reject needs only a reviewer name.
+- **Sign-off.** `record_signoff` sets every finding to `approved` or `rejected` and appends a `human_signoff` audit event
+  (decision, reviewer, counts) in one transaction. A case can be signed off once. There is no "edit redaction" yet.
+- **Release is blocked** unless the audit trail holds a `human_signoff` event with decision `approved` and every finding is
+  `approved`. A rejected case, a case with no sign-off, or a finding changed after approval raises `ReleaseBlocked`.
+- **Package.** Disclosed values as they are, masked values for masked items, withheld items left out with no mention
+  (R-EXM-01, R-EXM-02). A withheld note is withheld whole, including its other columns (channel, flags). A last leak check
+  refuses any package that contains a full SSN or card number. `package_released` is written to the audit trail.
+- The package preview shows the customer's own disclosed data (synthetic here); the candidate-items view still shows no values.
+  `get_findings` returns an original value only for `disclose` findings.
+
 ## Retention
 
 Each transaction carries `retention_required`, `retention_basis` and `retention_until`. For a Deletion request,

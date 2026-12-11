@@ -100,6 +100,16 @@ class McpDocStore(_Tools):
     async def save_finding(self, **kwargs: Any) -> dict:
         return await self.call("save_finding", kwargs)
 
+    async def get_findings(self, case_id: str, limit: int = 500) -> dict:
+        return await self.call("get_findings", {"case_id": case_id, "limit": limit})
+
+    async def record_signoff(self, case_id: str, decision: str, reviewer: str, acknowledged_attention: int = 0) -> dict:
+        return await self.call("record_signoff", {"case_id": case_id, "decision": decision, "reviewer": reviewer,
+                                                  "acknowledged_attention": acknowledged_attention})
+
+    async def get_signoff(self, case_id: str) -> dict:
+        return await self.call("get_signoff", {"case_id": case_id})
+
 
 class McpPrivacy(_Tools):
     async def mask(self, text: str) -> dict:

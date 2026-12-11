@@ -81,11 +81,12 @@ def test_connecting_as_anything_but_dsar_app_is_refused():
         assert cur.fetchone()[0] == "dsar_app"
 
 
-def test_server_has_exactly_four_tools_and_no_update_or_delete():
+def test_server_has_exactly_these_tools_and_no_audit_update_or_delete():
     async def steps(s):
         return sorted(t.name for t in (await s.list_tools()).tools)
     names, _, protocol_errors = run_session(MODULE, steps)
-    assert names == ["append_audit_log", "get_candidates", "save_candidates", "save_finding"]
+    assert names == ["append_audit_log", "get_candidates", "get_findings", "get_signoff", "record_signoff",
+                     "save_candidates", "save_finding"]
     assert not protocol_errors
 
 

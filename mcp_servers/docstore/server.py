@@ -195,6 +195,89 @@ def save_finding(case_id: str, item_id: str, source_ref: str, disposition: str, 
 
 
 @mcp.tool()
+def get_findings(case_id: str, limit: int = DEFAULT_GET_LIMIT) -> dict[str, Any]:
+    """Return a case's findings (max 500). original_value is returned ONLY for 'disclose' findings: masked and
+    withheld findings never send their original value out of the store. truncated=true means incomplete: an error."""
+    try:
+        _check_ids(case_id)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= DEFAULT_GET_LIMIT:
+            raise _fail("INVALID_INPUT", "limit must be 1 to 500", fields=["limit"])
+        with db.tx() as cur:
+            cur.execute(
+                "SELECT f.item_id, f.source_ref, c.field_name, c.meta->>'entity_type' AS entity_type, "
+                "f.disposition, f.rule_id, f.masked_value, "
+                "CASE WHEN f.disposition = 'disclose' THEN f.original_value END AS original_value, "
+                "f.judge_score, f.status, f.retries FROM dsar_findings f "
+                "JOIN candidate_items c ON c.item_id = f.item_id AND c.case_id = f.case_id "
+                "WHERE f.case_id = %s ORDER BY f.item_id LIMIT %s", (case_id, limit + 1))
+            rows = cur.fetchall()
+        truncated = len(rows) > limit
+        rows = rows[:limit]
+        for row in rows:
+            row["judge_score"] = None if row["judge_score"] is None else float(row["judge_score"])
+        logger.info("get_findings rows=%d truncated=%s", len(rows), truncated)
+        return {"case_id": case_id, "count": len(rows), "truncated": truncated, "complete": not truncated,
+                "findings": rows}
+    except ToolError:
+        raise
+    except Exception as exc:
+        raise _internal("get_findings", exc) from None
+
+
+@mcp.tool()
+def record_signoff(case_id: str, decision: str, reviewer: str, acknowledged_attention: int = 0) -> dict[str, Any]:
+    """Record the human decision for a case, once: sets every finding to approved or rejected and appends a
+    human_signoff event to the audit trail, in one transaction. decision is 'approved' or 'rejected'."""
+    try:
+        _check_ids(case_id)
+        if decision not in ("approved", "rejected"):
+            raise _fail("INVALID_INPUT", "decision must be approved or rejected", fields=["decision"])
+        if not isinstance(reviewer, str) or not re.fullmatch(r"[A-Za-z0-9_.\- ]{1,40}", reviewer):
+            raise _fail("INVALID_INPUT", "reviewer must be 1 to 40 letters, digits, spaces or . _ -", fields=["reviewer"])
+        if isinstance(acknowledged_attention, bool) or not isinstance(acknowledged_attention, int) \
+                or not 0 <= acknowledged_attention <= 500:
+            raise _fail("INVALID_INPUT", "acknowledged_attention must be 0 to 500", fields=["acknowledged_attention"])
+        with db.tx() as cur:
+            cur.execute("SELECT 1 FROM audit_trail WHERE case_id = %s AND event_type = 'human_signoff'", (case_id,))
+            if cur.fetchone():
+                raise _fail("ALREADY_SIGNED_OFF", "this case already has a human decision")
+            cur.execute("UPDATE dsar_findings SET status = %s WHERE case_id = %s",
+                        ("approved" if decision == "approved" else "rejected", case_id))
+            count = cur.rowcount
+            if count == 0:
+                raise _fail("NO_FINDINGS", "the case has no findings to sign off")
+            detail = {"decision": decision, "reviewer": reviewer, "finding_count": count,
+                      "acknowledged_attention": acknowledged_attention}
+            cur.execute("INSERT INTO audit_trail (case_id, event_type, actor, detail) VALUES (%s, 'human_signoff', "
+                        "'reviewer', %s)", (case_id, Jsonb(detail)))
+        logger.info("record_signoff decision=%s findings=%d", decision, count)
+        return {"case_id": case_id, "decision": decision, "finding_count": count}
+    except ToolError:
+        raise
+    except Exception as exc:
+        raise _internal("record_signoff", exc) from None
+
+
+@mcp.tool()
+def get_signoff(case_id: str) -> dict[str, Any]:
+    """The human decision recorded in the audit trail for a case. signed_off=false if there is none."""
+    try:
+        _check_ids(case_id)
+        with db.tx() as cur:
+            cur.execute("SELECT detail FROM audit_trail WHERE case_id = %s AND event_type = 'human_signoff' "
+                        "ORDER BY audit_id DESC LIMIT 1", (case_id,))
+            row = cur.fetchone()
+        if row is None:
+            return {"case_id": case_id, "signed_off": False}
+        return {"case_id": case_id, "signed_off": True, "decision": row["detail"].get("decision"),
+                "reviewer": row["detail"].get("reviewer")}
+    except ToolError:
+        raise
+    except Exception as exc:
+        raise _internal("get_signoff", exc) from None
+
+
+@mcp.tool()
 def append_audit_log(case_id: str, event_type: str, actor: str, detail: dict[str, Any] | None = None) -> dict[str, Any]:
     """Append one event to the immutable audit trail. Insert-only: there is no update or delete.
 

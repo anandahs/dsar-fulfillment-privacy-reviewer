@@ -10,16 +10,26 @@ QUERY = ("SELECT f.source_ref, c.field_name, c.meta->>'entity_type', f.dispositi
          "WHERE f.case_id = %s ORDER BY f.item_id")
 
 
+MODEL_IDS = ("SELECT detail->'model_item_ids' FROM audit_trail WHERE case_id = %s AND event_type = 'redaction' "
+             "AND actor = 'redactor' ORDER BY audit_id DESC LIMIT 1")
+
+
 def read_findings(case_id: str) -> list[dict]:
     with db.connect() as conn, conn.cursor() as cur:
         cur.execute(QUERY, (case_id,))
         rows = cur.fetchall()
-    return [to_row(*row) for row in rows]
+        cur.execute(MODEL_IDS, (case_id,))
+        found = cur.fetchone()
+    model_ids = set(found[0] or []) if found else set()
+    return [to_row(*row, decided_by="model" if row[-1] in model_ids else "rule") for row in rows]
 
 
-def to_row(source_ref, field_name, entity, disposition, rule_id, masked, score, status, retries, item_id) -> dict:
+def to_row(source_ref, field_name, entity, disposition, rule_id, masked, score, status, retries, item_id,
+           decided_by="rule") -> dict:
     # a masked note body can still hold names, so only short masked fields are shown; the leak check runs again
     show = masked if masked and field_name != "body" and not find_leaks(masked) else ""
-    return {"source": source_ref, "field": field_name, "entity": entity or "", "disposition": disposition,
-            "rule": rule_id, "masked value": show, "judge score": None if score is None else float(score), "status": status, "retries": retries,
-            "item_id": item_id}
+    label = f"{source_ref} · {field_name}" + (f" · {entity}" if entity else "")
+    return {"item": label, "source": source_ref, "field": field_name, "entity": entity or "",
+            "disposition": disposition, "rule": rule_id, "masked value": show,
+            "judge score": None if score is None else float(score), "decided by": decided_by, "status": status,
+            "retries": retries, "item_id": item_id}

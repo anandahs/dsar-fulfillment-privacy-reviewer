@@ -15,7 +15,7 @@ EVENT_TYPES = (
     "case_started", "schema_inspected", "sql_query", "guardrail_sql_rejected", "guardrail_intake_rejected",
     "guardrail_injection_flagged", "candidates_saved", "case_failed",
     # reserved for later steps
-    "retrieval", "redaction", "judge_retry", "human_signoff",
+    "retrieval", "redaction", "judge_retry", "human_signoff", "package_released",
 )
 EntityType = Literal["ssn", "card_number", "account_number", "person_name", "aml_marker", "fraud_marker",
                      "other_customer_reference"]

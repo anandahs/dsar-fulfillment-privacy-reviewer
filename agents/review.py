@@ -24,12 +24,16 @@ class ReviewResult:
     def failed_ids(self) -> list[str]:
         return [item_id for item_id, score in self.scores.items() if score < JUDGE_PASS_MARK]
 
+    def model_item_ids(self) -> list[str]:
+        return [d.item_id for d in self.decisions if d.decided_by == "model"]
+
     def summary(self) -> dict:
         dispositions: dict[str, int] = {}
         for d in self.decisions:
             dispositions[d.disposition] = dispositions.get(d.disposition, 0) + 1
         return {"findings": len(self.decisions), "dispositions": dispositions,
-                "by_model": sum(1 for d in self.decisions if d.decided_by == "model"),
+                "by_model": len(self.model_item_ids()),
+                "model_item_ids": self.model_item_ids()[:50],
                 "judged": len(self.scores), "judge_below_pass_mark": len(self.failed_ids()),
                 "judge_used": self.judge_used, "cost_usd": round(self.cost_usd, 4)}
 

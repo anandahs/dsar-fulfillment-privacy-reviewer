@@ -262,6 +262,16 @@ async def decide_body(tools: Tools, item: dict, entity_decisions: list[Decision]
     return make_decision(item, "disclose", INJECTION_RULE if flagged else GENERAL_RULE, **view)
 
 
+def withhold_row_of_withheld_notes(items: list[dict], decisions: list[Decision]) -> None:
+    """A withheld note is withheld whole: its other columns (channel, flags) would confirm that it exists."""
+    withheld = {d.source_ref: d for d in decisions if d.field_name == "body" and d.entity_type is None
+                and d.disposition == "withhold_exempt"}
+    for i, d in enumerate(decisions):
+        if d.field_name == "*" and d.source_ref in withheld:
+            decisions[i] = Decision(d.item_id, d.source_ref, d.field_name, d.original_value, "withhold_exempt",
+                                    withheld[d.source_ref].rule_id, judge_view=d.judge_view)
+
+
 # ---------------------------------------------------------------- whole case
 async def decide_all(tools: Tools, items: list[dict]) -> list[Decision]:
     own_parts, own_hashes = own_name_parts(items), await own_account_hashes(tools, items)
@@ -281,6 +291,7 @@ async def decide_all(tools: Tools, items: list[dict]) -> list[Decision]:
         decisions.append(d)
     for ref, body in bodies.items():
         decisions.append(await decide_body(tools, body, by_note.get(ref, []), ref in flagged))
+    withhold_row_of_withheld_notes(items, decisions)
     for rule_id in {d.rule_id for d in decisions}:     # every cited rule must exist in the policy files
         if not (await tools.privacy.verify_citation(rule_id))["valid"]:
             raise ReviewFailed("citation_not_verified")
