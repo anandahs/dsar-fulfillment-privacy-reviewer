@@ -1,4 +1,3 @@
-<!-- As of 2026-12-11, commit 1f344ef. Synthetic data only. -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -278,6 +277,54 @@ show();
 })();
 </script>
 
+<div class="wrap" style="padding-top:0">
+  <section class="card fl" aria-labelledby="wc-h">
+    <h2 id="wc-h">Who calls what: the tables, the tools and the model calls</h2>
+    <p class="what" style="margin-top:0">Names are the real ones from the code. Item ids and counts are illustrative.</p>
+    <div class="dots" id="wc-dots"></div>
+    <div class="hd"><p class="ttl" id="wc-t"></p><span class="tag" id="wc-w"></span></div>
+    <p class="code" id="wc-code"></p>
+    <p class="what" id="wc-what"></p>
+    <div class="blk"><small class="lb" id="wc-l1"></small><pre id="wc-p1"></pre></div>
+    <div class="blk"><small class="lb" id="wc-l2"></small><pre id="wc-p2"></pre></div>
+    <div class="blk"><small class="lb" id="wc-l3"></small><pre id="wc-p3"></pre></div>
+    <div class="ctl"><button id="wc-prev" type="button">Back</button><button id="wc-next" type="button">Next</button><span id="wc-c" aria-live="polite"></span></div>
+  </section>
+</div>
+<script>
+(function(){
+var S=[
+{t:"1. Two kinds of tables, one Postgres",w:"Local",c:"loc",code:"db/init/01_schema.sql",what:"Everything lives in one local Postgres database, but in two groups. The agents never open Postgres themselves. They only call MCP tools, and each group has one server that owns it.",
+l1:"Source tables (the bank's data)",p1:"customers, accounts, transactions, support_notes\nowned by: the dsar-db MCP server\nread-only, SELECT only, passes the SQL guard",
+l2:"Working tables (this review's notebook)",p2:"candidate_items, dsar_findings, audit_trail\nowned by: the docstore MCP server\nno foreign keys into the source tables, so re-seeding never touches a case",
+l3:"Rule of thumb",p3:"a table never has two owners.\ndsar-db cannot see the working tables; docstore never reads the source tables."},
+{t:"2. Discoverer fills candidate_items",w:"Local",c:"loc",code:"store.save_candidates() -> docstore tool save_candidates",what:"The Discoverer reads the bank's rows through dsar-db, finds the entities, then hands the whole inventory to docstore. Docstore writes it into candidate_items. This table holds the ORIGINAL values, on purpose, so it is the working store and not a log.",
+l1:"Written to candidate_items",p1:"item_id, case_id, source_ref (support_notes:N-0001),\nraw_value, extracted_by (sql, regex or llm), meta",
+l2:"Also written",p2:"audit_trail: candidates_saved (counts only), through the tool append_audit_log",l3:"Never written here",p3:"nothing from the model except entity text that was checked against the original note"},
+{t:"3. Redactor and Judge read the inventory",w:"Local",c:"loc",code:"run_review() in agents/judge.py -> store.get_candidates()",what:"A review starts by reading candidate_items back through the docstore tool get_candidates. If the list is cut short or empty, the review stops. Everything after this point is held in memory as Decision objects. Nothing is written to dsar_findings yet.",
+l1:"Reads",p1:"docstore tool: get_candidates(case_id)\n-> items from candidate_items",l2:"Calls other tools",p2:"privacy-tools: mask, exemption flags, citation check\npolicy search: find the rule",l3:"State at this point",p3:"decisions: in memory only\ndsar_findings: still empty for this case"},
+{t:"4. The model calls are not MCP",w:"Leaves your machine (masked)",c:"out",code:"tools.llm.ask(...), OpenAIJson in tools.py",what:"Three places call OpenAI directly from Python, with no MCP server in between: the Discoverer's extractor, the Redactor's model decision for names, and the Judge. Each call sends masked text only, and each answer is cached on disk by model, prompt version and masked input.",
+l1:"Direct OpenAI calls",p1:"Discoverer: gpt-4o-mini, entity extraction\nRedactor:   gpt-4o-mini, only for names and other-customer references\nJudge:      gpt-5.4, one call per case, scores F1, F2, ...",
+l2:"MCP calls",p2:"dsar-db, docstore, privacy-tools, policy search",l3:"Why the split",p3:"the servers hold the data and the rules; the model only ever gets masked text and returns text that code then checks."},
+{t:"5. Who saves dsar_findings",w:"Local",c:"loc",code:"agents/judge.py save_finding() -> McpDocStore.save_finding -> docstore tool save_finding",what:"Three different parts are involved, and none of them is the Judge's model. The Redactor and the Judge decide and score, in memory. The review code (run_review, or the judge node in the graph) then calls the save. Only the docstore MCP server writes the row into dsar_findings.",
+l1:"Three roles, three owners",p1:"1. Decides and scores: the Redactor and the Judge (memory only, nothing saved yet)\n2. Calls the save: run_review in agents/judge.py, or the judge node in graph.py\n3. Writes the row: the docstore MCP server, tool save_finding\n\nThe chain:\nrun_review (or the graph's judge node)\n  -> save_finding(store, case_id, decision, scores, retries)\n  -> McpDocStore.save_finding   (tools.py)\n  -> MCP call_tool(\"save_finding\")\n  -> docstore server, tool save_finding",
+l2:"What the server checks before writing",p2:"fields are valid\nmasked_value and rule_text hold no full SSN or card (else LEAK_BLOCKED)\nmask_and_disclose has a different masked_value; other dispositions have none\nthe item exists and source_ref matches it",l3:"What it writes",p3:"one row in dsar_findings per (case, item)\ninsert, or update if a Judge retry changed it\nstatus: passed at score 0.8 or above, otherwise pending"},
+{t:"6. Sign-off and the audit trail",w:"After approval",c:"fin",code:"record_signoff, get_findings, append_audit_log",what:"A human decision goes through the docstore tool record_signoff, which also sets the status of the case's findings. The Packager reads findings through get_findings. The audit trail only ever grows: triggers block UPDATE, DELETE and TRUNCATE, and the app role has those rights taken away.",
+l1:"Written",p1:"record_signoff: the sign-off and the findings' status\nappend_audit_log: events with counts and ids only",l2:"Read",p2:"get_findings: the Packager and the review screen\nget_signoff: the release check",l3:"Cannot happen",p3:"editing or deleting an audit row\nreleasing a package without an approved sign-off"}
+];
+var i=0,g=function(x){return document.getElementById(x)},dots=g("wc-dots");
+S.forEach(function(){dots.appendChild(document.createElement("i"))});
+function show(){var s=S[i];g("wc-t").textContent=s.t;var w=g("wc-w");w.textContent=s.w;w.className="tag "+s.c;
+g("wc-code").textContent=s.code;g("wc-what").textContent=s.what;
+["1","2","3"].forEach(function(n){g("wc-l"+n).textContent=s["l"+n];g("wc-p"+n).textContent=s["p"+n]});
+g("wc-c").textContent="Step "+(i+1)+" of "+S.length;
+Array.prototype.forEach.call(dots.children,function(d,n){d.className=n<=i?"on":""})}
+g("wc-prev").onclick=function(){i=Math.max(0,i-1);show()};
+g("wc-next").onclick=function(){i=Math.min(S.length-1,i+1);show()};
+show();
+})();
+</script>
+
 <script>
 var N={A:{x:20,y:30,t:"Request",s:"customer asks"},B:{x:210,y:30,t:"Intake",s:"guardrails"},C:{x:400,y:30,t:"Discoverer",s:"agent 1, gpt-4o-mini",llm:1},
 D:{x:590,y:30,t:"docstore",s:"case notebook",mcp:1},E:{x:780,y:30,t:"Audit trail",s:"cannot be edited"},
@@ -314,6 +361,7 @@ T01:{items:27,steps:[
 {to:"V",text:"To build that release form, the Redactor calls the privacy-tools MCP server (mask 2). Later it calls the same server to check that each cited rule is real. This is separate from mask 1, the placeholder step the Discoverer does in its own code before OpenAI."},
 {to:"Q",text:"For items that need judgment, it searches the policy rules with a description that contains no values, and gets back the best few rules.",log:[EV("retrieval","top 3 rules, purpose visibility")]},
 {to:"J",text:"The Judge scores each finding from masked material only. Anything under 0.8 is listed under 'Check these first' for the human."},
+{to:"D",text:"Saving the findings. The review code (run_review) calls the docstore tool save_finding once per decision, 27 times here. Docstore checks each one and writes a row into the dsar_findings table: disposition, rule, Judge score, retries and status. A score of 0.8 or more is passed, anything lower is pending. The Judge's model does not save anything itself.",log:[EV("redaction","27 findings saved to dsar_findings, counts only")]},
 {to:"P",text:"The Packager builds the disclosure package: disclosed and masked values only, with withheld items left out entirely."},
 {to:"U",text:"A human must tick that they looked at the flagged findings and approve. Release before sign-off is blocked.",log:[EV("human_signoff","approved by a named reviewer"),EV("package_released","items released, counts only")]}]},
 T03:{items:29,steps:[
@@ -330,6 +378,7 @@ T03:{items:29,steps:[
 {to:"V",text:"The privacy-tools MCP server reports the SAR/AML flag that forces withhold, and masks the SSN and account number for the release form. Later it checks each cited rule is real."},
 {to:"Q",text:"For the reference to another customer, policy search returns candidate rules. The model may only pick from those.",log:[EV("retrieval","top 3 rules, purpose visibility")]},
 {to:"J",text:"The Judge scores the first pick R-3P-02 at 0.06 (wrong_rule) and writes a short generic query with no values. The Redactor searches again with it and picks R-EXM-01, and the Judge scores that 0.96. That is one retry, with a maximum of two.",log:[EV("judge_retry","wrong_rule, query rewritten, retry 1")]},
+{to:"D",text:"Saving the findings. run_review calls the docstore tool save_finding once per item. Docstore writes one row per item into dsar_findings, with the disposition, the rule, the Judge's score and the status. The retried item is updated in place, so it keeps one row with retries 1.",log:[EV("redaction","findings saved to dsar_findings, counts only")]},
 {to:"P",text:"The Packager builds the package. The internal SAR note is not in it."},
 {to:"U",text:"Release is blocked until a human signs off. After approval, the package is released.",log:[EV("human_signoff","approved by a named reviewer"),EV("package_released","items released, counts only")]}]},
 T05:{items:26,steps:[
@@ -346,6 +395,7 @@ T05:{items:26,steps:[
 {to:"V",text:"The privacy-tools MCP server masks the values for the release form and later checks the cited rules are real."},
 {to:"Q",text:"Policy search still supplies the rule, using a fixed phrase for a note that contains instructions to the system, never the note's text.",log:[EV("retrieval","top 3 rules, purpose visibility")]},
 {to:"J",text:"The Judge scores the findings from masked material only. Anything under 0.8 is flagged for the human."},
+{to:"D",text:"Saving the findings. run_review calls the docstore tool save_finding once per item, and docstore writes each row into dsar_findings. The flagged note gets its own row, decided by fixed rules.",log:[EV("redaction","findings saved to dsar_findings, counts only")]},
 {to:"P",text:"The Packager builds the package from the approved findings."},
 {to:"U",text:"A human signs off before anything is released.",log:[EV("human_signoff","approved by a named reviewer"),EV("package_released","items released, counts only")]}]},
 T06:{items:0,steps:[
